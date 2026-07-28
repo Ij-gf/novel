@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI小说创作系统</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>AI小说创作系统</h1>
+            <p>输入关键词，自动完成整本小说</p>
+        </header>
+
+        <section id="inputSection">
+            <div class="form-group">
+                <label>关键词</label>
+                <input type="text" id="keywords" placeholder="都市 重生 商战" value="都市 重生 商战">
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>类型</label>
+                    <select id="genre">
+                        <option value="都市">都市</option>
+                        <option value="玄幻">玄幻</option>
+                        <option value="言情">言情</option>
+                        <option value="悬疑">悬疑</option>
+                        <option value="科幻">科幻</option>
+                        <option value="历史">历史</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>目标字数</label>
+                    <select id="targetWords">
+                        <option value="100000">10万字</option>
+                        <option value="200000">20万字</option>
+                        <option value="300000" selected>30万字</option>
+                        <option value="500000">50万字</option>
+                    </select>
+                </div>
+            </div>
+
+            <button id="startBtn">开始创作</button>
+        </section>
+
+        <section id="progressSection" style="display: none;">
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill"></div>
+                <span class="progress-text" id="progressText">0%</span>
+            </div>
+
+            <div class="stage-info">
+                <div class="spinner"></div>
+                <div>
+                    <div id="stageName">初始化...</div>
+                    <div id="stageMessage">正在准备创作环境</div>
+                </div>
+            </div>
+
+            <div class="agents-grid">
+                <div class="agent-card" data-agent="world">
+                    <div class="agent-name">世界观</div>
+                    <div class="agent-status">待命</div>
+                </div>
+                <div class="agent-card" data-agent="character">
+                    <div class="agent-name">角色</div>
+                    <div class="agent-status">待命</div>
+                </div>
+                <div class="agent-card" data-agent="plan">
+                    <div class="agent-name">大纲</div>
+                    <div class="agent-status">待命</div>
+                </div>
+                <div class="agent-card" data-agent="generation">
+                    <div class="agent-name">写作</div>
+                    <div class="agent-status">待命</div>
+                </div>
+                <div class="agent-card" data-agent="verification">
+                    <div class="agent-name">校验</div>
+                    <div class="agent-status">待命</div>
+                </div>
+                <div class="agent-card" data-agent="output">
+                    <div class="agent-name">输出</div>
+                    <div class="agent-status">待命</div>
+                </div>
+            </div>
+
+            <div class="log-section">
+                <h3>日志</h3>
+                <div id="logContainer"></div>
+            </div>
+        </section>
+
+        <section id="resultSection" style="display: none;">
+            <h2>创作完成</h2>
+
+            <div class="result-stats">
+                <div class="stat-item">
+                    <div id="totalChapters">0</div>
+                    <div>章节</div>
+                </div>
+                <div class="stat-item">
+                    <div id="totalWords">0</div>
+                    <div>字数</div>
+                </div>
+                <div class="stat-item">
+                    <div id="successRate">0%</div>
+                    <div>通过率</div>
+                </div>
+            </div>
+
+            <div class="info-item">
+                <span>输出目录</span>
+                <span id="outputDir">-</span>
+            </div>
+
+            <button id="newTaskBtn">开始新任务</button>
+        </section>
+    </div>
+
+    <script src="/static/script.js"></script>
+</body>
+</html>

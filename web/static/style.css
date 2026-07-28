@@ -1,0 +1,310 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: -apple-system, 'Microsoft YaHei', sans-serif;
+    background: #fafafa;
+    color: #333;
+    line-height: 1.6;
+}
+
+.container {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 60px 20px;
+}
+
+header {
+    text-align: center;
+    margin-bottom: 48px;
+}
+
+header h1 {
+    font-size: 1.8rem;
+    font-weight: 600;
+    color: #111;
+    margin-bottom: 8px;
+}
+
+header p {
+    font-size: 0.95rem;
+    color: #888;
+}
+
+/* 表单 */
+.form-group {
+    margin-bottom: 20px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 0.9rem;
+    color: #555;
+}
+
+.form-group input,
+.form-group select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    color: #333;
+    background: #fff;
+    transition: border-color 0.2s;
+}
+
+.form-group input:focus,
+.form-group select:focus {
+    outline: none;
+    border-color: #333;
+}
+
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+/* 按钮 */
+button {
+    width: 100%;
+    padding: 12px;
+    background: #111;
+    border: none;
+    border-radius: 6px;
+    color: #fff;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+button:hover {
+    opacity: 0.85;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* 进度条 */
+.progress-bar {
+    position: relative;
+    height: 6px;
+    background: #eee;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 24px;
+}
+
+.progress-fill {
+    height: 100%;
+    background: #111;
+    width: 0%;
+    transition: width 0.5s;
+}
+
+.progress-text {
+    position: absolute;
+    right: 0;
+    top: -22px;
+    font-size: 0.85rem;
+    color: #888;
+}
+
+/* 阶段信息 */
+.stage-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 0;
+    margin-bottom: 24px;
+}
+
+.spinner {
+    width: 18px;
+    height: 18px;
+    border: 2px solid #eee;
+    border-top-color: #333;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+#stageName {
+    font-size: 0.95rem;
+    font-weight: 500;
+    color: #111;
+}
+
+#stageMessage {
+    font-size: 0.85rem;
+    color: #888;
+}
+
+/* Agent网格 */
+.agents-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 24px;
+}
+
+.agent-card {
+    padding: 12px 8px;
+    text-align: center;
+    border: 1px solid #eee;
+    border-radius: 6px;
+    font-size: 0.85rem;
+}
+
+.agent-card.active {
+    border-color: #111;
+    background: #f5f5f5;
+}
+
+.agent-card.completed {
+    border-color: #22c55e;
+    background: #f0fdf4;
+}
+
+.agent-name {
+    font-weight: 500;
+    color: #333;
+    margin-bottom: 4px;
+}
+
+.agent-status {
+    font-size: 0.75rem;
+    color: #999;
+}
+
+.agent-card.active .agent-status {
+    color: #111;
+}
+
+.agent-card.completed .agent-status {
+    color: #22c55e;
+}
+
+/* 日志 */
+.log-section {
+    margin-top: 24px;
+}
+
+.log-section h3 {
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: #888;
+    margin-bottom: 8px;
+}
+
+#logContainer {
+    background: #f5f5f5;
+    border-radius: 6px;
+    padding: 12px;
+    max-height: 200px;
+    overflow-y: auto;
+    font-family: 'Consolas', monospace;
+    font-size: 0.8rem;
+    color: #555;
+}
+
+.log-entry {
+    padding: 3px 0;
+}
+
+.log-time {
+    color: #aaa;
+    margin-right: 8px;
+}
+
+.log-entry.error .log-message {
+    color: #ef4444;
+}
+
+.log-entry.success .log-message {
+    color: #22c55e;
+}
+
+/* 结果 */
+#resultSection h2 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    margin-bottom: 24px;
+}
+
+.result-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.stat-item {
+    text-align: center;
+    padding: 16px;
+    background: #f5f5f5;
+    border-radius: 6px;
+}
+
+.stat-item div:first-child {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: #111;
+}
+
+.stat-item div:last-child {
+    font-size: 0.8rem;
+    color: #888;
+    margin-top: 4px;
+}
+
+.info-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 12px 0;
+    border-top: 1px solid #eee;
+    font-size: 0.9rem;
+}
+
+.info-item span:first-child {
+    color: #888;
+}
+
+.info-item span:last-child {
+    color: #333;
+    font-weight: 500;
+}
+
+#newTaskBtn {
+    margin-top: 24px;
+}
+
+/* 响应式 */
+@media (max-width: 480px) {
+    .container {
+        padding: 40px 16px;
+    }
+
+    .form-row {
+        grid-template-columns: 1fr;
+    }
+
+    .agents-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .result-stats {
+        grid-template-columns: 1fr;
+    }
+}

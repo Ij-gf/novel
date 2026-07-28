@@ -1,0 +1,24 @@
+# AI小说创作系统依赖
+
+# DeepSeek API
+openai>=1.0.0
+
+# 向量数据库
+chromadb>=0.4.0
+
+# 配置文件
+pyyaml>=6.0
+
+# 进度显示
+tqdm>=4.66.0
+
+# 日志
+loguru>=0.7.0
+
+# HTTP请求
+httpx>=0.25.0
+
+# Web框架
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+websockets>=12.0
