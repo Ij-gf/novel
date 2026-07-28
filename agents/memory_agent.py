@@ -86,17 +86,38 @@ class MemoryAgent(BaseAgent):
         
         # 3. 更新伏笔
         foreshadowing = chapter['plan'].get('foreshadowing', {})
-        for plant in foreshadowing.get('plant', []):
+        
+        # 3.1 埋下新伏笔
+        for idx, plant in enumerate(foreshadowing.get('plant', [])):
+            foreshadow_id = f"fs_{chapter_num}_{idx}"
             self.kv_store.add_foreshadowing(
-                foreshadow_id=f"fs_{chapter_num}_{len(plant)}",
+                foreshadow_id=foreshadow_id,
                 description=plant,
                 plant_chapter=chapter_num
             )
+            logger.debug(f"埋下伏笔: {foreshadow_id} - {plant}")
         
-        for resolve in foreshadowing.get('resolve', []):
-            # 简化：假设伏笔ID格式为 fs_X_Y
-            # 实际应该更智能地匹配
-            pass
+        # 3.2 回收伏笔（智能匹配）
+        for resolve_desc in foreshadowing.get('resolve', []):
+            # 获取所有待回收伏笔
+            pending = self.kv_store.get_pending_foreshadowing()
+            
+            # 智能匹配：查找描述最相似的伏笔
+            matched_foreshadow_id = None
+            max_similarity = 0
+            
+            for fs in pending:
+                # 简单的关键词匹配
+                similarity = self._calculate_similarity(resolve_desc, fs['description'])
+                if similarity > max_similarity and similarity > 0.3:  # 阈值0.3
+                    max_similarity = similarity
+                    matched_foreshadow_id = fs['id']
+            
+            if matched_foreshadow_id:
+                self.kv_store.resolve_foreshadowing(matched_foreshadow_id, chapter_num)
+                logger.debug(f"回收伏笔: {matched_foreshadow_id} - {resolve_desc}")
+            else:
+                logger.warning(f"未找到匹配的伏笔: {resolve_desc}")
         
         logger.info(f"第{chapter_num}章记忆更新完成")
         self.update_state("idle")
@@ -105,3 +126,26 @@ class MemoryAgent(BaseAgent):
             'status': 'success',
             'message': f'第{chapter_num}章记忆更新完成'
         }
+    
+    def _calculate_similarity(self, text1: str, text2: str) -> float:
+        """
+        计算两个文本的相似度（简单的关键词重叠方法）
+        
+        Args:
+            text1: 第一个文本
+            text2: 第二个文本
+            
+        Returns:
+            相似度分数 (0-1)
+        """
+        # 简单的字符级重叠计算
+        set1 = set(text1)
+        set2 = set(text2)
+        
+        if not set1 or not set2:
+            return 0.0
+        
+        intersection = set1 & set2
+        union = set1 | set2
+        
+        return len(intersection) / len(union) if union else 0.0

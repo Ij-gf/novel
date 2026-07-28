@@ -261,6 +261,7 @@ class NovelWebCreator:
             # 重试机制
             max_retries = self.config.max_retries
             success = False
+            feedback = ""
             
             for attempt in range(max_retries):
                 try:
@@ -270,15 +271,22 @@ class NovelWebCreator:
                         'chapter_plan': chapter_plan
                     })
                     
-                    # 生成章节
-                    gen_result = await self.generation_agent.execute({
-                        'action': 'generate_chapter',
-                        'chapter_plan': chapter_plan,
-                        'context': context_result.get('context', {})
-                    })
+                    # 生成章节（如果是重试，传入反馈）
+                    if attempt > 0 and feedback:
+                        gen_result = await self.generation_agent.execute({
+                            'action': 'regenerate_chapter',
+                            'chapter_number': chapter_num,
+                            'feedback': feedback
+                        })
+                    else:
+                        gen_result = await self.generation_agent.execute({
+                            'action': 'generate_chapter',
+                            'chapter_plan': chapter_plan,
+                            'context': context_result.get('context', {})
+                        })
                     
                     if gen_result['status'] != 'success':
-                        raise Exception(f"生成失败")
+                        raise Exception(f"生成失败: {gen_result.get('error')}")
                     
                     chapter = gen_result['chapter']
                     
@@ -288,7 +296,11 @@ class NovelWebCreator:
                         'chapter': chapter
                     })
                     
+                    if verify_result['status'] != 'success':
+                        raise Exception(f"校验失败: {verify_result.get('error')}")
+                    
                     if verify_result['passed']:
+                        # 校验通过，更新记忆
                         await self.memory_agent.execute({
                             'action': 'update_memory',
                             'chapter': chapter
@@ -296,13 +308,62 @@ class NovelWebCreator:
                         success = True
                         break
                     else:
-                        logger.warning(f"第{chapter_num}章校验失败 (尝试 {attempt+1})")
+                        # 校验失败
+                        failed_dims = verify_result['failed_dimensions']
+                        logger.warning(f"第{chapter_num}章校验失败 (尝试 {attempt+1}/{max_retries}): {failed_dims}")
+                        
+                        # 构建反馈信息
+                        feedback = self._build_feedback_from_verification(verify_result)
+                        
+                        # 判断失败严重程度
+                        serious_dims = ['字数检查', '时间线一致性', '角色状态一致性', '设定约束']
+                        is_serious = any(dim in serious_dims for dim in failed_dims)
+                        
+                        if is_serious:
+                            # 严重问题：重新规划
+                            logger.warning(f"第{chapter_num}章存在严重问题，重新规划...")
+                            revise_result = await self.plan_agent.execute({
+                                'action': 'revise_chapter_plan',
+                                'chapter_number': chapter_num,
+                                'failed_dimensions': failed_dims
+                            })
+                            
+                            if revise_result['status'] == 'success':
+                                # 更新章节大纲
+                                chapter_plan = revise_result['revised_chapter']
+                        else:
+                            # 轻微问题：重新生成（已在下次循环中处理）
+                            logger.warning(f"第{chapter_num}章存在轻微问题，重新生成...")
                 
                 except Exception as e:
-                    logger.error(f"第{chapter_num}章异常: {e}")
+                    logger.error(f"第{chapter_num}章生成异常 (尝试 {attempt+1}/{max_retries}): {e}")
+                    if attempt == max_retries - 1:
+                        logger.error(f"第{chapter_num}章最终失败，跳过")
             
-            if not success:
-                logger.warning(f"第{chapter_num}章最终失败")
+            if success:
+                logger.info(f"✓ 第{chapter_num}章完成")
+            else:
+                logger.warning(f"✗ 第{chapter_num}章失败，已跳过")
+    
+    def _build_feedback_from_verification(self, verify_result: Dict[str, Any]) -> str:
+        """从校验结果构建反馈信息"""
+        failed_dims = verify_result.get('failed_dimensions', [])
+        details = verify_result.get('details', [])
+        
+        feedback_parts = []
+        
+        for detail in details:
+            if not detail.get('passed', True):
+                name = detail.get('name', '')
+                issues = detail.get('issues', [])
+                suggestion = detail.get('fix_suggestion', '')
+                
+                if issues:
+                    feedback_parts.append(f"【{name}】问题: {'; '.join(issues)}")
+                if suggestion:
+                    feedback_parts.append(f"建议: {suggestion}")
+        
+        return '\n'.join(feedback_parts) if feedback_parts else "请改进章节质量"
 
 
 # 创建应用

@@ -171,7 +171,8 @@ class PlanAgent(BaseAgent):
 - 节奏要有起伏
 """
         
-        result = await self.llm.generate_json(prompt, temperature=0.6)
+        # 增加max_tokens，因为章节大纲可能很长
+        result = await self.llm.generate_json(prompt, temperature=0.6, max_tokens=80000)
         return result.get('chapters', [])
     
     async def _revise_chapter_plan(self, task: Dict[str, Any]) -> Dict[str, Any]:

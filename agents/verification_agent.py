@@ -40,19 +40,19 @@ class VerificationAgent(BaseAgent):
         passed = all(c['passed'] for c in checks)
         failed_dims = [c['name'] for c in checks if not c['passed']]
         
-        # 保存校验结果
+        # 保存校验结果（无论通过与否都保存，校验通过的章节才进入导出）
         chapter['verification_result'] = {
             'passed': passed,
             'failed_dimensions': failed_dims,
             'details': checks
         }
         
-        self.kv_store.save_chapter(chapter)
-        
+        # 只有校验通过才保存章节到KV存储
         if passed:
-            logger.info(f"第{chapter_num}章校验通过")
+            self.kv_store.save_chapter(chapter)
+            logger.info(f"第{chapter_num}章校验通过，已保存")
         else:
-            logger.warning(f"第{chapter_num}章校验失败: {failed_dims}")
+            logger.warning(f"第{chapter_num}章校验失败: {failed_dims}，不保存")
         
         self.update_state("idle")
         
@@ -66,6 +66,14 @@ class VerificationAgent(BaseAgent):
     async def _run_all_checks(self, chapter: Dict) -> List[Dict[str, Any]]:
         """运行所有检查"""
         checks = []
+        
+        # 0. 字数检查（强制校验，不符合直接失败）
+        word_count_check = self._check_word_count(chapter)
+        checks.append(word_count_check)
+        
+        # 如果字数检查失败，直接返回，不继续其他检查
+        if not word_count_check['passed']:
+            return checks
         
         # 1. 时间线一致性
         checks.append(await self._check_timeline(chapter))
@@ -98,6 +106,39 @@ class VerificationAgent(BaseAgent):
         checks.append(await self._check_emotional_resonance(chapter))
         
         return checks
+    
+    def _check_word_count(self, chapter: Dict) -> Dict[str, Any]:
+        """检查章节字数（强制校验：2000-3000字）"""
+        content = chapter['content']
+        word_count = len(content)
+        
+        # 番茄小说要求：2000-3000字/章
+        min_words = 2000
+        max_words = 3000
+        
+        passed = min_words <= word_count <= max_words
+        
+        if not passed:
+            if word_count < min_words:
+                issue = f"字数不足：{word_count}字（要求{min_words}-{max_words}字）"
+            else:
+                issue = f"字数超出：{word_count}字（要求{min_words}-{max_words}字）"
+            
+            return {
+                'name': '字数检查',
+                'passed': False,
+                'score': 0,
+                'issues': [issue],
+                'fix_suggestion': f"调整章节内容至{min_words}-{max_words}字范围内"
+            }
+        
+        return {
+            'name': '字数检查',
+            'passed': True,
+            'score': 10,
+            'issues': [],
+            'fix_suggestion': ''
+        }
     
     async def _check_timeline(self, chapter: Dict) -> Dict[str, Any]:
         """检查时间线一致性"""

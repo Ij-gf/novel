@@ -85,7 +85,8 @@ class OutputAgent(BaseAgent):
         # 获取标签（从关键词或类型推断）
         novel_config = self.kv_store.get('novel_config') or {}
         keywords = novel_config.get('keywords', [])
-        tags = keywords[:4] if keywords else [world.get('genre', '都市')]
+        genre = novel_config.get('genre', world.get('genre', '都市'))
+        tags = keywords[:4] if keywords else [genre]
         
         content = f"""书名：{world.get('title', '未命名')}
 作者：AI创作

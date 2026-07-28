@@ -57,6 +57,10 @@ class LLMClient:
     ) -> Dict[str, Any]:
         """生成JSON格式响应"""
         try:
+            # DeepSeek API要求prompt中必须包含"json"这个词
+            if "json" not in prompt.lower():
+                prompt = prompt + "\n\n请以JSON格式输出。"
+            
             response = await self.generate(
                 prompt=prompt,
                 system_prompt=system_prompt,
@@ -65,7 +69,25 @@ class LLMClient:
                 response_format={"type": "json_object"}
             )
             
-            return json.loads(response)
+            # 尝试解析JSON
+            try:
+                return json.loads(response)
+            except json.JSONDecodeError as e:
+                # 如果解析失败，尝试修复截断的JSON
+                logger.warning(f"JSON解析失败，尝试修复: {e}")
+                fixed_response = self._try_fix_json(response)
+                if fixed_response:
+                    return fixed_response
+                # 如果修复失败，重新生成一次
+                logger.warning("JSON修复失败，重新生成...")
+                response = await self.generate(
+                    prompt=prompt,
+                    system_prompt=system_prompt,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    response_format={"type": "json_object"}
+                )
+                return json.loads(response)
             
         except json.JSONDecodeError as e:
             logger.error(f"JSON解析失败: {e}")
@@ -74,6 +96,31 @@ class LLMClient:
         except Exception as e:
             logger.error(f"JSON生成失败: {e}")
             raise
+    
+    def _try_fix_json(self, text: str) -> Optional[Dict[str, Any]]:
+        """尝试修复截断的JSON"""
+        import re
+        
+        # 移除末尾的不完整字符串
+        text = re.sub(r',\s*"[^"]*$', '', text)
+        text = re.sub(r',\s*\d+$', '', text)
+        text = re.sub(r',\s*true$', '', text)
+        text = re.sub(r',\s*false$', '', text)
+        text = re.sub(r',\s*null$', '', text)
+        
+        # 补全缺失的括号
+        open_braces = text.count('{') - text.count('}')
+        open_brackets = text.count('[') - text.count(']')
+        
+        if open_braces > 0:
+            text += '}' * open_braces
+        if open_brackets > 0:
+            text += ']' * open_brackets
+        
+        try:
+            return json.loads(text)
+        except:
+            return None
     
     async def generate_multiple(
         self,
