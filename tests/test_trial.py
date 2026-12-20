@@ -132,6 +132,49 @@ def test_trial_legacy_dir_migrated(tmp_path, monkeypatch):
     assert ledger.snapshot()["chapters_used"] == 1
 
 
+def test_ledger_unavailable_degrades_gracefully(tmp_path, monkeypatch):
+    """N7：账户目录被文件占位 / 不可写时不得崩溃，降级为剩余 0 章"""
+    fake_home = tmp_path / "blocked"
+    fake_home.mkdir()
+    (fake_home / ".gaojiang").write_text("occupied-by-file", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("GAOJIANG_TRIAL_DIR", raising=False)
+    monkeypatch.delenv("GAOJIANG_TEST_MODE", raising=False)
+
+    ledger = TrialLedger()
+    ledger.ensure_initialized()  # 不应抛异常
+
+    assert ledger.load() is None
+    assert ledger.allows()[0] is False
+    snapshot = ledger.snapshot()
+    assert snapshot["valid"] is False
+    assert snapshot["reason"] == "LEDGER_UNAVAILABLE"
+    assert snapshot["remaining_chapters"] == 0
+    assert "0 章" in snapshot["message"]
+
+
+def test_ledger_unavailable_does_not_block_service(home, tmp_path, monkeypatch):
+    from web.app import NovelWebCreator
+
+    blocked = tmp_path / "blocked_home"
+    blocked.mkdir()
+    (blocked / ".gaojiang").write_text("occupied", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(blocked))
+    monkeypatch.delenv("GAOJIANG_TRIAL_DIR", raising=False)
+    monkeypatch.delenv("GAOJIANG_TEST_MODE", raising=False)
+
+    service = NovelWebCreator(home)  # 服务必须能启动
+    status = service.status()
+    assert status["trial"]["valid"] is False
+    assert status["trial"]["reason"] == "LEDGER_UNAVAILABLE"
+    assert "0 章" in status["trial"]["message"]
+    assert service._trial_allows()[0] is False
+
+    # 授权用户不受账本不可用影响
+    assert service.license.activate(make_license(home)).valid is True
+    assert service._trial_allows()[0] is True
+
+
 def test_new_project_cannot_reset_trial(service):
     """项目 A 用满 3 章后，新建项目 B 必须在入口被 402 拦截"""
     project_a = service.projects.create(["都市"], "都市", 60000)

@@ -172,7 +172,7 @@ function applyStatus(status) {
             : 0;
         document.getElementById('trialText').textContent = trial.valid
             ? `整机剩余免费试用 ${remaining} 章（上限 ${trial.max_chapters || 3} 章 / ${trial.max_words || 10000} 字，与项目无关）`
-            : '试用账本缺失或损坏，剩余 0 章，请激活授权';
+            : (trial.message || '试用账本不可用，已按剩余 0 章处理；已授权用户不受影响');
     }
 
     // 配置向导：未配置时主体显示

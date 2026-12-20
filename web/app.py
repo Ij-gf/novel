@@ -189,11 +189,12 @@ class NovelWebCreator:
             logger.warning("试用账本无效，本章用量未记账（账本保持关闭）")
 
     def _trial_limit_error(self, reason: str) -> "TrialLimitError":
+        snapshot = self._trial_snapshot()
         if reason == "TRIAL_LEDGER_INVALID":
-            message = "试用账本缺失或损坏，已按剩余 0 章处理；请激活授权后继续"
+            message = snapshot.get("message") or "试用账本不可用，已按剩余 0 章处理；请激活授权后继续"
         else:
             message = "本机免费试用额度已用完（3 章 / 1 万字），请购买授权后继续"
-        return TrialLimitError(message, self._trial_snapshot())
+        return TrialLimitError(message, snapshot)
 
     def _setup_logging(self):
         logger.remove()
@@ -469,7 +470,7 @@ class NovelWebCreator:
                 message = (
                     "本机免费试用额度已用完（3 章 / 1 万字），请购买授权后继续"
                     if trial_state.get("valid")
-                    else "试用账本缺失或损坏，已按剩余 0 章处理，请激活授权后继续"
+                    else (trial_state.get("message") or "试用账本不可用，已按剩余 0 章处理，请激活授权后继续")
                 )
                 logger.warning(f"trial limit reached before setup: {message}")
                 await ws_manager.broadcast({
@@ -548,7 +549,7 @@ class NovelWebCreator:
                     message = (
                         "本机免费试用额度已用完（3 章 / 1 万字），请购买授权后继续"
                         if trial_state.get("valid")
-                        else "试用账本缺失或损坏，已按剩余 0 章处理，请激活授权后继续"
+                        else (trial_state.get("message") or "试用账本不可用，已按剩余 0 章处理，请激活授权后继续")
                     )
                     logger.warning(f"trial limit reached: {message}")
                     await ws_manager.broadcast({

@@ -56,6 +56,7 @@ DIST_EXCLUDE_FILES = {
     "scripts/build_release.py",
     "scripts/run_acceptance.py",
     "docs/README-DIST.md",
+    "docs/03-机主发版清单.md",
 }
 
 PUBLIC_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -193,6 +194,8 @@ def _assert_distribution_contents(archive: zipfile.ZipFile, public_key: str) -> 
         elif "tests" in parts_norm.split("/"):
             bad.append(name)
         elif parts_norm.startswith("scripts/acceptance/"):
+            bad.append(name)
+        elif parts_norm.startswith("docs/"):
             bad.append(name)
     if bad:
         raise RuntimeError("发行包仍包含禁止分发的路径: " + ", ".join(sorted(bad)[:10]))

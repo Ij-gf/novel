@@ -38,3 +38,6 @@ Thumbs.db
 
 # 测试缓存
 .pytest_cache/
+
+# 交付用发布包副本（不进仓库）
+releases/

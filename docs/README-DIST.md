@@ -55,18 +55,16 @@
 在程序目录下：
 
 ```
-config.yaml          # 本机配置（含你的 API Key，请勿分享）
-data/                # 项目数据库、授权文件、发码记录（本机）
-output/<项目名>/      # 导出的章节、目录、metadata.json（含 AI 生成标识）
-logs/                # 运行日志
+config.yaml          # 本机配置（含你的 API Key，请勿分享给他人）
+data/                # 你的项目数据与授权文件（仅保存在本机）
+output/<项目名>/      # 你导出的章节、目录、metadata.json（含 AI 生成标识）
+logs/                # 运行日志（排查问题时提供给售后）
 ```
 
-试用账本（整机累计）位于系统用户目录：
-
-- Windows：`%LOCALAPPDATA%\Gaojiang\trial.json`
-- Linux / macOS：`~/.gaojiang/trial.json`
-
-> 卸载/清理时如果想保留创作成果，请备份 `output/` 与 `data/projects/`。
+- 你的小说工程、章节、导出稿都在本机，卸载程序前请自行备份 `output/` 与 `data/projects/`；
+- 试用账本（整机累计）位于系统用户目录：
+  - Windows：`%LOCALAPPDATA%\Gaojiang\trial.json`
+  - Linux / macOS：`~/.gaojiang/trial.json`
 
 ---
 
@@ -100,8 +98,6 @@ A：启动时会自动选择可用端口，以终端/窗口里打印的地址为
 
 ## 7. 售后联系方式
 
-- 邮箱：`support@example.com`（占位，发版前替换为真实邮箱）
-- 微信 / QQ：`（占位）`
-- 服务时间：工作日 10:00–18:00
-
-联系时请附上：机器码、版本号（页面底部）、问题截图与 `logs/` 中最近一次日志（请先确认日志中没有 API Key）。
+- 请通过你购买本软件的渠道私信售后（同一店铺/同一客服会话），说明需要技术支持；
+- 联系时请附上：机器码、版本号（页面底部）、问题截图，以及 `logs/` 中最近一次日志（请先确认日志中没有 API Key）；
+- 售后会按购买渠道的客服时间回复，请勿在公开群聊中发送完整授权串。

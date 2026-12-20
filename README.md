@@ -58,6 +58,8 @@ python -m venv .venv
 
 **测试专用开关**：`GAOJIANG_TRIAL_DIR` 与 `GAOJIANG_MACHINE_ID` 仅在**非发行版**且 `GAOJIANG_TEST_MODE=1` 时生效；发行版会彻底忽略这些环境变量，只使用本机真实指纹（N1）。
 
+**账本不可用降级（N7）**：当用户目录只读、或 `~/.gaojiang` 被普通文件占位时，服务不会启动失败；日志记录 `LEDGER_UNAVAILABLE`，试用按剩余 0 章处理，`/api/status.trial.reason/message` 与界面给出可读提示，已授权用户不受影响，已生成数据不受损。
+
 **已知边界（N2/N3）**：
 1. 源码发行版中 HMAC 盐可见，具备源码能力的人理论上可重算账本；正式发版以二进制产物缓解；
 2. 删除整个账本目录（含 `.trial_seen` 标记）后重启会重新初始化。纯离线架构没有服务端锚点，这一点无法彻底阻止，属已知残余风险。
@@ -98,7 +100,7 @@ python -m venv .venv
 ### 自测命令
 
 ```bash
-# 单元 / 集成测试（49 条，全部离线、无需 Key）
+# 单元 / 集成测试（51 条，全部离线、无需 Key）
 .venv/bin/python -m pytest -q
 
 # 语法检查
@@ -162,9 +164,11 @@ python -m license.issue --list
 
 ## 构建与分发（S-1 / PKG-1）
 
+机主完整发版步骤见 [`docs/03-机主发版清单.md`](docs/03-机主发版清单.md)。
+
 ```bash
 # 开发/发码包（给机主）：保留 devtools / keygen / issue / build_release / 验收
-python scripts/build_release.py --dest /path/gaojiang-mvp-v3.zip
+python scripts/build_release.py --dest /path/gaojiang-mvp-v5.zip
 
 # 用户发行包：物理剔除发码/自签能力，并冻结公钥
 python scripts/build_release.py --dest /path/gaojiang-dist.zip \

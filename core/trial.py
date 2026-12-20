@@ -32,6 +32,15 @@ SEEN_MARKER_NAME = ".trial_seen"
 LEGACY_DIR_NAME = ".gaojang"
 HMAC_SALT = "gaojiang-trial-ledger-hmac-v2:3f9c1a7e5b2d4086"
 
+LEDGER_MESSAGES = {
+    "LEDGER_UNAVAILABLE": "试用账本目录不可写（权限不足或路径被占用），已按剩余 0 章处理；已授权用户不受影响",
+    "LEDGER_MISSING": "试用账本缺失，已按剩余 0 章处理；已授权用户不受影响",
+    "LEDGER_CORRUPT": "试用账本损坏，已按剩余 0 章处理；已授权用户不受影响",
+    "LEDGER_TAMPERED": "试用账本校验失败（疑似被修改），已按剩余 0 章处理；已授权用户不受影响",
+    "LEDGER_MACHINE_MISMATCH": "试用账本与本机不匹配，已按剩余 0 章处理；已授权用户不受影响",
+    "LEDGER_INVALID": "试用账本不可用，已按剩余 0 章处理；已授权用户不受影响",
+}
+
 
 def _migrate_legacy(directory: Path) -> None:
     """旧目录 ~/.gaojang 存在时迁移到 ~/.gaojiang，迁移后删除旧目录"""
@@ -118,28 +127,36 @@ class TrialLedger:
         self.max_chapters = int(max_chapters)
         self.max_words = int(max_words)
         self.machine = machine_code()
+        self.last_error: Optional[str] = None
 
     # ===== 读取 =====
 
     def load(self) -> Optional[Dict[str, Any]]:
         """返回通过 HMAC 与机器码校验的账本；否则 None（调用方须按剩余 0 处理）"""
-        if not self.path.exists():
-            return None
         try:
+            if not self.path.exists():
+                if self.last_error is None:
+                    self.last_error = "LEDGER_MISSING"
+                return None
             data = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
+                self.last_error = "LEDGER_CORRUPT"
                 return None
             chapters = int(data.get("chapters_used", 0))
             words = int(data.get("words_used", 0))
             if chapters < 0 or words < 0:
+                self.last_error = "LEDGER_CORRUPT"
                 return None
             if str(data.get("machine", "")) != self.machine:
+                self.last_error = "LEDGER_MACHINE_MISMATCH"
                 logger.warning("试用账本与当前机器码不匹配，按剩余 0 章处理")
                 return None
             expected = _digest(data, self.machine)
             if not hmac.compare_digest(str(data.get("hmac", "")), expected):
+                self.last_error = "LEDGER_TAMPERED"
                 logger.warning("试用账本 HMAC 校验失败（疑似被修改），按剩余 0 章处理")
                 return None
+            self.last_error = None
             return {
                 "version": int(data.get("version", 1)),
                 "chapters_used": chapters,
@@ -148,33 +165,47 @@ class TrialLedger:
                 "created_at": data.get("created_at"),
                 "updated_at": data.get("updated_at"),
             }
-        except (OSError, ValueError, TypeError):
+        except OSError as exc:
+            self.last_error = "LEDGER_UNAVAILABLE"
+            logger.error(f"LEDGER_UNAVAILABLE: 试用账本读取失败，按剩余 0 章处理: {exc}")
+            return None
+        except (ValueError, TypeError):
+            self.last_error = "LEDGER_CORRUPT"
             logger.warning(f"试用账本损坏，按剩余 0 章处理: {self.path}")
             return None
 
     def ensure_initialized(self) -> None:
-        """首次运行时创建账本；若曾创建过（有 marker）但账本丢失，保持关闭状态"""
-        if self.path.exists():
-            return
-        if self.marker.exists():
-            logger.warning(f"试用账本缺失（存在首次运行标记），按剩余 0 章处理: {self.path}")
-            return
-        self.directory.mkdir(parents=True, exist_ok=True)
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        state = {
-            "version": 2,
-            "chapters_used": 0,
-            "words_used": 0,
-            "machine": self.machine,
-            "created_at": now,
-            "updated_at": now,
-        }
-        self._write(state)
+        """首次运行时创建账本；目录不可写时降级为剩余 0 章，不阻断启动（N7）"""
         try:
-            self.marker.write_text(now, encoding="utf-8")
-        except OSError:
-            pass
-        logger.info(f"已初始化整机试用账本（HMAC + 机器绑定）: {self.path}")
+            if self.path.exists():
+                return
+            if self.marker.exists():
+                logger.warning(f"试用账本缺失（存在首次运行标记），按剩余 0 章处理: {self.path}")
+                self.last_error = "LEDGER_MISSING"
+                return
+            self.directory.mkdir(parents=True, exist_ok=True)
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            state = {
+                "version": 2,
+                "chapters_used": 0,
+                "words_used": 0,
+                "machine": self.machine,
+                "created_at": now,
+                "updated_at": now,
+            }
+            self._write(state)
+            try:
+                self.marker.write_text(now, encoding="utf-8")
+            except OSError:
+                pass
+            self.last_error = None
+            logger.info(f"已初始化整机试用账本（HMAC + 机器绑定）: {self.path}")
+        except OSError as exc:
+            self.last_error = "LEDGER_UNAVAILABLE"
+            logger.error(
+                f"LEDGER_UNAVAILABLE: 试用账本初始化失败（{self.directory}），"
+                f"已按剩余 0 章继续启动: {exc}"
+            )
 
     def _write(self, state: Dict[str, Any]) -> None:
         state["hmac"] = _digest(state, self.machine)
@@ -197,7 +228,13 @@ class TrialLedger:
         state["chapters_used"] = int(state["chapters_used"]) + 1
         state["words_used"] = int(state["words_used"]) + max(0, int(words or 0))
         state["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        self._write(state)
+        try:
+            self._write(state)
+        except OSError as exc:
+            self.last_error = "LEDGER_UNAVAILABLE"
+            logger.error(f"LEDGER_UNAVAILABLE: 试用账本写入失败，本章不计账: {exc}")
+            return False
+        self.last_error = None
         return True
 
     # ===== 判定 =====
@@ -215,8 +252,11 @@ class TrialLedger:
     def snapshot(self) -> Dict[str, Any]:
         state = self.load()
         if state is None:
+            reason = self.last_error or "LEDGER_INVALID"
             return {
                 "valid": False,
+                "reason": reason,
+                "message": LEDGER_MESSAGES.get(reason, LEDGER_MESSAGES["LEDGER_INVALID"]),
                 "ledger_path": str(self.path),
                 "machine": self.machine,
                 "chapters_used": None,
@@ -230,6 +270,8 @@ class TrialLedger:
         remaining_words = max(0, self.max_words - int(state["words_used"]))
         return {
             "valid": True,
+            "reason": "OK",
+            "message": "",
             "ledger_path": str(self.path),
             "machine": self.machine,
             "chapters_used": int(state["chapters_used"]),
