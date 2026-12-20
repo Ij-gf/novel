@@ -46,7 +46,7 @@ python -m venv .venv
 |---|---|---|---|
 | F1 | 配置向导 | `core/settings.py`、`web/app.py` (`/api/config`)、`web/static/*` | `scripts/acceptance/f1_config_wizard.py` |
 | F2 | 免费 3 章 / 1 万字闸门 | `core/license.py` (`allows`)、`/api/chapter/generate` | `f2_trial_gate.py` |
-| F3 | 离线授权（Ed25519 + 机器绑定） | `core/license.py`、`license/issue.py` | `f3_license.py` |
+| F3 | 离线授权（Ed25519 + 机器绑定） | `core/license.py`、`license/keygen.py`、`license/issue.py` | `f3_license.py` |
 | F4 | 断点续跑 | `core/project.py`、`/api/projects`、`/api/resume` | `f4_resume.py` |
 | F5 | 单章改写 | `agents/generation_agent.py` (`rewrite_chapter`)、`/api/chapter/rewrite` | `f5_rewrite.py` |
 | F6 | 失败章留稿 | `web/app.py` (`_produce_chapter`)、`agents/output_agent.py` (`write_draft`) | `f6_draft.py` |
@@ -74,25 +74,43 @@ python -m venv .venv
 
 客户端只内置验签公钥，私钥仅保存在发码人本机 `keys/`（已 gitignore，绝不分发、不入库）。
 
-```bash
-# 1. 首次生成密钥对（只需一次）
-python -m license.issue --init-key
+### 首次发布前：生成并备份生产密钥（必做）
 
-# 2. 给买家机器码发码（同时写入 data/licenses/orders.csv 台账）
+```bash
+python -m license.keygen
+```
+
+- 生成 Ed25519 密钥对：私钥写 `keys/license_private.key`（权限 600），公钥写 `keys/license_public.key`；
+- **公钥自动写入** 运行目录 `config.yaml` 与仓库 `config.example.yaml` 的 `license.public_key`（保留模板注释）；
+- 已存在密钥时默认复用，不会覆盖；确需轮换用 `python -m license.keygen --force`（会先备份旧私钥为 `*.bak`）；
+- 可指定路径：`--home <运行目录> --example <模板路径>`，或 `--no-example` 只更新运行配置。
+
+**机主必须做（发布前逐条确认）**
+
+1. **立即备份私钥** `keys/license_private.key` 到本机安全位置（离线盘 / 密码管理器），并记录备份日期；
+2. 私钥**绝不**提交 Git、**绝不**打进交付压缩包、**绝不**发给买家；`.gitignore` 已忽略 `keys/`、`*.key`；
+3. 私钥丢失 → 无法再用同一把公钥为买家补发授权；私钥泄露 → 授权体系等于失效（需轮换并重新发码）；
+4. 发布前确认 `config.yaml` 的 `license.public_key` 非空（可 `python -m license.keygen` 打印核对）；
+5. 交付物自检：压缩包内不含 `keys/`、不含 `config.yaml`。
+
+> 当前工作区**没有生成生产密钥**：私钥必须由机主本机生成并保管。`config.example.yaml` 中的 `license.public_key` 保持空值，运行 keygen 后会自动填入。
+
+### 给买家发码
+
+```bash
+# 1. 给买家机器码发码（同时写入 data/licenses/orders.csv 台账）
 python -m license.issue --machine A1B2-C3D4-E5F6-7890 --buyer 张三 --amount 149
 
-# 3. 校验授权码
+# 2. 校验授权码
 python -m license.issue --verify <授权码>
 
-# 4. 查看台账
+# 3. 查看台账
 python -m license.issue --list
 ```
 
 - 授权串格式：`GJ1.<payload>.<signature>`，payload 内含机器码、版本、有效期；
 - 篡改任意字节 → 校验失败；换机 → `MACHINE_MISMATCH`；同一机器码重复发码幂等（不重复写台账）；
 - 买家把授权串粘贴到页面「授权」区域即可解锁，全程无网络请求。
-
-**发布前必须做**：把 `keys/license_public.key` 的内容写入生产版 `config.yaml` 的 `license.public_key`（或内置到打包产物），否则客户端无法验签。
 
 ---
 

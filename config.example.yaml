@@ -54,8 +54,8 @@ trial:
   max_words: 10000
 
 license:
-  # 验签公钥（hex）。生产环境建议写入固定值；
-  # 留空时读取本机 keys/license_public.key（发码人自己的机器）
+  # 验签公钥（hex）。由 `python -m license.keygen` 自动写入本文件与运行目录的 config.yaml；
+  # 留空时客户端读取本机 keys/license_public.key（仅发码人自己的机器可用）
   public_key: ""
   license_file: "./data/license.key"
 
