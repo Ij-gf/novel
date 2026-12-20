@@ -1,6 +1,10 @@
 # 开发与验收依赖（已锁版本）
 pytest==9.2.0
 
-# 可选：向量记忆后端。未安装时 storage/vector_db.py 自动降级为本地关键词检索。
-# 该依赖未在本机验证，安装时请自行锁定一个在本机安装成功的版本，例如：
-# chromadb==<你验证通过的版本>
+# 可选：向量记忆后端。
+# 注意 chromadb 1.5.9 与 tokenizers 1.x 不兼容：默认嵌入会报
+# AttributeError: 'tokenizers.Tokenizer' object has no attribute 'enable_truncation'
+# 因此必须同时锁 tokenizers==0.23.3（不要把 chromadb 留成不锁版本）。
+# 未安装 chromadb 时 storage/vector_db.py 自动降级为本地关键词检索，不影响主流程。
+chromadb==1.5.9
+tokenizers==0.23.3

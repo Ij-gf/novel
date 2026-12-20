@@ -55,6 +55,8 @@ DIST_EXCLUDE_FILES = {
     "license/__main__.py",
     "scripts/build_release.py",
     "scripts/run_acceptance.py",
+    "scripts/check_clean_install.py",
+    "scripts/verify_pins.py",
     "docs/README-DIST.md",
     "docs/03-机主发版清单.md",
 }
@@ -74,6 +76,8 @@ def _write_entry(archive: zipfile.ZipFile, name: str, data: bytes, executable: b
 def _is_distribution_excluded(relative: Path) -> bool:
     parts = relative.parts
     if "tests" in parts:
+        return True
+    if parts and parts[0] == "docs":
         return True
     if len(parts) >= 2 and parts[0] == "scripts" and parts[1] == "acceptance":
         return True

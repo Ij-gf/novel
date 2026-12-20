@@ -36,6 +36,16 @@ python -m venv .venv
 
 配置模板见 [`config.example.yaml`](config.example.yaml)，也支持 `${DEEPSEEK_API_KEY}` 环境变量写法。
 
+### 可选：chromadb 向量记忆
+
+```bash
+.venv/bin/pip install -r requirements-optional.txt
+```
+
+`chromadb==1.5.9` 与 `tokenizers` 1.x 不兼容：默认嵌入会报
+`AttributeError: 'tokenizers.Tokenizer' object has no attribute 'enable_truncation'`，
+因此必须同时锁 **`tokenizers==0.23.3`**（不要把 chromadb 留成不锁版本）。未安装 chromadb 时自动降级为本地关键词检索，主流程不受影响。
+
 > 依赖安装：`start.sh` / `start.bat` 默认先用官方源，失败会自动切换清华镜像重试；由于 `requirements.txt` 已锁定精确版本，个别版本在部分镜像可能尚未同步，遇到 404 时请稍后重试或临时改用官方源。
 
 > 没有 Key 也能启动：`GAOJIANG_MOCK=1` 或配置 `mock.enabled: true` 时使用离线 mock LLM，不产生任何 token 费用。
@@ -96,6 +106,7 @@ python -m venv .venv
 | S-1 | 发行包/发码端物理分离（公钥冻结） | `license/devtools.py`、`core/build_info.py`、`scripts/build_release.py` | `f11_distribution.py`、`f13_distribution_public_key.py` |
 | S-2 | 本机绑定 + 写操作头校验 | `web/app.py` (`LocalOnlyMiddleware`) | `f12_security.py` |
 | N1 | 发行版机器码环境变量冻结 | `core/license.py` | `f15_machine_binding.py` |
+| F16 | 干净环境安装闸门 | `scripts/check_clean_install.py` | `f16_clean_install.py` |
 
 ### 自测命令
 
@@ -106,8 +117,20 @@ python -m venv .venv
 # 语法检查
 .venv/bin/python -m compileall -q agents core storage utils web main.py license scripts tests
 
-# 15 条端到端验收（会启动真实 uvicorn 子进程，mock 模式）
+# 16 条端到端验收（含干净环境安装；会启动真实 uvicorn 子进程，mock 模式）
 .venv/bin/python scripts/run_acceptance.py
+```
+
+### 依赖可安装性闸门
+
+```bash
+# 1) 逐个 pin 的可下载性核验（官方 PyPI 优先，失败切清华并记录）
+python scripts/verify_pins.py
+# 证据写入 docs/pins-verification.json
+
+# 2) 干净环境安装闸门：全新 venv + 官方 PyPI 安装 + pytest + 最小启动
+python scripts/check_clean_install.py
+# 6 步全过才退出 0；失败分别为 1/2/3，便于定位
 ```
 
 ---
@@ -168,7 +191,7 @@ python -m license.issue --list
 
 ```bash
 # 开发/发码包（给机主）：保留 devtools / keygen / issue / build_release / 验收
-python scripts/build_release.py --dest /path/gaojiang-mvp-v5.zip
+python scripts/build_release.py --dest /path/gaojiang-mvp-v6.zip
 
 # 用户发行包：物理剔除发码/自签能力，并冻结公钥
 python scripts/build_release.py --dest /path/gaojiang-dist.zip \

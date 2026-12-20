@@ -1,0 +1,86 @@
+{
+  "checked_at": "2026-12-20T07:26:42+00:00",
+  "python": "3.13.5",
+  "official_index": "https://pypi.org/simple",
+  "mirror_index": "https://pypi.tuna.tsinghua.edu.cn/simple",
+  "results": [
+    {
+      "package": "openai",
+      "version": "3.74.1",
+      "requirement": "openai==3.74.1",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "PyYAML",
+      "version": "6.0.5",
+      "requirement": "PyYAML==6.0.5",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "tqdm",
+      "version": "4.70.2",
+      "requirement": "tqdm==4.70.2",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "loguru",
+      "version": "0.8.0",
+      "requirement": "loguru==0.8.0",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "httpx",
+      "version": "0.29.0",
+      "requirement": "httpx==0.29.0",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "fastapi",
+      "version": "0.168.3",
+      "requirement": "fastapi==0.168.3",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "uvicorn",
+      "version": "0.58.0",
+      "requirement": "uvicorn[standard]==0.58.0",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "websockets",
+      "version": "17.4",
+      "requirement": "websockets==17.4",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "cryptography",
+      "version": "51.0.1",
+      "requirement": "cryptography==51.0.1",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "chromadb",
+      "version": "1.5.9",
+      "requirement": "chromadb==1.5.9",
+      "source": "pypi.org",
+      "ok": true
+    },
+    {
+      "package": "tokenizers",
+      "version": "0.23.3",
+      "requirement": "tokenizers==0.23.3",
+      "source": "pypi.org",
+      "ok": true
+    }
+  ],
+  "failed": []
+}

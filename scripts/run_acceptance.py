@@ -25,6 +25,7 @@ SCRIPTS = [
     "f13_distribution_public_key.py",
     "f14_trial_hmac.py",
     "f15_machine_binding.py",
+    "f16_clean_install.py",
 ]
 
 
