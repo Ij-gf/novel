@@ -55,9 +55,19 @@ DIST_EXCLUDE_FILES = {
     "license/__main__.py",
     "scripts/build_release.py",
     "scripts/run_acceptance.py",
+    "docs/README-DIST.md",
 }
 
 PUBLIC_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+FIXED_ZIP_DATE = (2020, 1, 1, 0, 0, 0)
+
+
+def _write_entry(archive: zipfile.ZipFile, name: str, data: bytes, executable: bool = False) -> None:
+    """固定时间戳 + 固定权限，保证同一内容多次构建字节级一致（可复现）"""
+    info = zipfile.ZipInfo(name, date_time=FIXED_ZIP_DATE)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = (0o755 if executable else 0o644) << 16
+    archive.writestr(info, data)
 
 
 def _is_distribution_excluded(relative: Path) -> bool:
@@ -166,6 +176,13 @@ def _validate_key(public_key: str, distribution: bool) -> str:
     return public_key
 
 
+def _read_dist_readme() -> bytes:
+    path = ROOT / "docs" / "README-DIST.md"
+    if not path.exists():
+        raise RuntimeError("缺少买家版 README 模板: docs/README-DIST.md")
+    return path.read_bytes()
+
+
 def _assert_distribution_contents(archive: zipfile.ZipFile, public_key: str) -> None:
     names = archive.namelist()
     bad = []
@@ -187,6 +204,14 @@ def _assert_distribution_contents(archive: zipfile.ZipFile, public_key: str) -> 
     if public_key not in example:
         raise RuntimeError("发行包 config.example.yaml 未写入公钥")
 
+    readme = archive.read("README.md").decode("utf-8")
+    for banned in ("license.keygen", "license.issue", "license/devtools", "python -m license"):
+        if banned in readme:
+            raise RuntimeError(f"买家版 README 不得出现发码命令: {banned}")
+    for required in ("DeepSeek", "机器码", "授权串", "常见问题", "售后"):
+        if required not in readme:
+            raise RuntimeError(f"买家版 README 缺少必要章节: {required}")
+
 
 def build(dest: Path, distribution: bool = False, public_key: str = "") -> Dict[str, object]:
     dest = Path(dest).expanduser()
@@ -197,20 +222,28 @@ def build(dest: Path, distribution: bool = False, public_key: str = "") -> Dict[
     public_key = _validate_key(public_key, distribution)
 
     files = list(_iter_files(distribution))
-    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path, relative in files:
-            name = relative.as_posix()
-            if distribution and name in ("config.example.yaml", "core/config.py", "core/build_info.py"):
-                text = path.read_text(encoding="utf-8")
-                if name == "config.example.yaml":
-                    text = _inject_yaml_public_key(text, public_key)
-                elif name == "core/config.py":
-                    text = _inject_python_public_key(text, public_key)
-                else:
-                    text = _inject_build_info(text, public_key)
-                archive.writestr(name, text)
+    payloads: Dict[str, bytes] = {}
+    for path, relative in files:
+        name = relative.as_posix()
+        if distribution and name in ("config.example.yaml", "core/config.py", "core/build_info.py"):
+            text = path.read_text(encoding="utf-8")
+            if name == "config.example.yaml":
+                text = _inject_yaml_public_key(text, public_key)
+            elif name == "core/config.py":
+                text = _inject_python_public_key(text, public_key)
             else:
-                archive.write(path, name)
+                text = _inject_build_info(text, public_key)
+            payloads[name] = text.encode("utf-8")
+        else:
+            payloads[name] = path.read_bytes()
+
+    if distribution:
+        # 发行包用买家版 README 覆盖开发 README（不含任何发码命令）
+        payloads["README.md"] = _read_dist_readme()
+
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, data in payloads.items():
+            _write_entry(archive, name, data, executable=name.endswith(".sh"))
 
     with zipfile.ZipFile(dest) as archive:
         names = archive.namelist()
@@ -234,7 +267,7 @@ def build(dest: Path, distribution: bool = False, public_key: str = "") -> Dict[
         "size_bytes": len(data),
         "size_mb": round(len(data) / 1024 / 1024, 2),
         "md5": hashlib.md5(data).hexdigest(),
-        "file_count": len(files),
+        "file_count": len(payloads),
         "public_key": public_key,
         "leaked_sensitive": leaked,
     }

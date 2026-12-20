@@ -92,7 +92,7 @@ def test_trial_dir_override_requires_test_mode(home, tmp_path, monkeypatch):
     monkeypatch.setenv("GAOJIANG_TRIAL_DIR", str(tmp_path / "override"))
     if not sys.platform.startswith("win"):
         assert str(default_trial_dir()) != str(tmp_path / "override")
-        assert str(default_trial_dir()).endswith(".gaojang")
+        assert str(default_trial_dir()).endswith(".gaojiang")
 
     monkeypatch.setenv("GAOJIANG_TEST_MODE", "1")
     assert str(tmp_path / "override") == str(default_trial_dir())
@@ -109,6 +109,27 @@ def test_trial_dir_override_ignored_in_distribution(home, tmp_path, monkeypatch)
     path = str(default_trial_dir())
     assert path != str(tmp_path / "override")
     assert str(tmp_path / "fake_home") in path
+
+
+def test_trial_legacy_dir_migrated(tmp_path, monkeypatch):
+    """旧目录 ~/.gaojang 应迁移到 ~/.gaojiang 并删除旧目录"""
+    user_home = tmp_path / "user"
+    user_home.mkdir()
+    monkeypatch.setenv("HOME", str(user_home))
+    monkeypatch.delenv("GAOJIANG_TRIAL_DIR", raising=False)
+    monkeypatch.delenv("GAOJIANG_TEST_MODE", raising=False)
+
+    legacy = user_home / ".gaojang"
+    legacy.mkdir()
+    old = TrialLedger(legacy)
+    old.ensure_initialized()
+    old.charge(2500)
+
+    ledger = TrialLedger()
+    assert not legacy.exists(), "迁移后旧目录应删除"
+    assert ledger.path.exists()
+    assert ledger.directory.name == ".gaojiang"
+    assert ledger.snapshot()["chapters_used"] == 1
 
 
 def test_new_project_cannot_reset_trial(service):

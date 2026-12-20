@@ -45,9 +45,10 @@ python -m venv .venv
 ## 免费试用：整机额度（B-1 / B1-R）
 
 - 试用计数是**整机账本**，与项目无关，新建项目不会重置；
-- 账本路径：
+- 账本路径（统一拼写为 `.gaojiang`）：
   - Windows：`%LOCALAPPDATA%\Gaojiang\trial.json`
-  - Linux/macOS：`~/.gaojang/trial.json`
+  - Linux/macOS：`~/.gaojiang/trial.json`
+  - 旧拼写 `~/.gaojang` 存在时，首次启动会自动读取并迁移到新目录，随后删除旧目录；
 - 账本**带 HMAC（密钥由机器码 + 内置盐派生）并绑定机器码**：手改 `chapters_used` 归零、伪造/删除 `hmac`、把账本复制到另一台机器，都会校验失败并按剩余 0 章处理；
 - 免费额度：**3 章 / 1 万字**（`trial.max_chapters` / `trial.max_words`）；
 - `start_novel`、`resume`、`generate_single_chapter`、`run_pipeline` 四个入口统一走同一闸门；
@@ -55,9 +56,11 @@ python -m venv .venv
 - 已授权用户不受限，但用量仍累计（避免退授权后重新白嫖）；
 - `/api/status.trial` 与界面提示「整机剩余免费试用 N 章」。
 
-**测试专用开关**：`GAOJIANG_TRIAL_DIR` 仅在**非发行版**且 `GAOJIANG_TEST_MODE=1` 时生效（单元测试/验收用）；发行版会完全忽略该环境变量。
+**测试专用开关**：`GAOJIANG_TRIAL_DIR` 与 `GAOJIANG_MACHINE_ID` 仅在**非发行版**且 `GAOJIANG_TEST_MODE=1` 时生效；发行版会彻底忽略这些环境变量，只使用本机真实指纹（N1）。
 
-**已知边界**：删除整个账本目录（含 `.trial_seen` 标记）后重启会重新初始化。纯离线架构没有服务端锚点，这一点无法彻底阻止，属已知残余风险。
+**已知边界（N2/N3）**：
+1. 源码发行版中 HMAC 盐可见，具备源码能力的人理论上可重算账本；正式发版以二进制产物缓解；
+2. 删除整个账本目录（含 `.trial_seen` 标记）后重启会重新初始化。纯离线架构没有服务端锚点，这一点无法彻底阻止，属已知残余风险。
 
 ---
 
@@ -90,17 +93,18 @@ python -m venv .venv
 | B-1 | 整机试用账本（HMAC + 机器绑定） | `core/trial.py` | `f10_trial_ledger.py`、`f14_trial_hmac.py` |
 | S-1 | 发行包/发码端物理分离（公钥冻结） | `license/devtools.py`、`core/build_info.py`、`scripts/build_release.py` | `f11_distribution.py`、`f13_distribution_public_key.py` |
 | S-2 | 本机绑定 + 写操作头校验 | `web/app.py` (`LocalOnlyMiddleware`) | `f12_security.py` |
+| N1 | 发行版机器码环境变量冻结 | `core/license.py` | `f15_machine_binding.py` |
 
 ### 自测命令
 
 ```bash
-# 单元 / 集成测试（46 条，全部离线、无需 Key）
+# 单元 / 集成测试（49 条，全部离线、无需 Key）
 .venv/bin/python -m pytest -q
 
 # 语法检查
 .venv/bin/python -m compileall -q agents core storage utils web main.py license scripts tests
 
-# 14 条端到端验收（会启动真实 uvicorn 子进程，mock 模式）
+# 15 条端到端验收（会启动真实 uvicorn 子进程，mock 模式）
 .venv/bin/python scripts/run_acceptance.py
 ```
 
@@ -172,7 +176,9 @@ python scripts/build_release.py --dest /path/gaojiang-dist.zip \
   - 以 `scripts/acceptance/` 开头的全部文件、`scripts/run_acceptance.py`
   - `license/keygen.py`、`license/issue.py`、`license/devtools.py`、`license/__main__.py`、`scripts/build_release.py`
 - 发行包构建时写入 `core/build_info.py`（`DISTRIBUTION = True` + `FROZEN_PUBLIC_KEY`），并向 `config.example.yaml` / 内建 `core/config.py` 写入同一公钥；**公钥为空/非法直接失败（退出码 2）**；
-- 构建后自动断言上述路径不存在、`build_info` 注入成功、无私钥/`config.yaml`/`data/output/logs`，并输出文件数；
+- 发行包会用 `docs/README-DIST.md` **覆盖 README.md 为买家版**：只讲填 Key、取机器码、粘贴授权、免费额度、数据目录、FAQ 与售后，不含任何发码命令；
+- 压缩包条目使用固定时间戳与权限，同一源码多次构建**字节级一致**（可复现，md5 相同）；
+- 构建后自动断言上述路径不存在、买家版 README 合规、`build_info` 注入成功、无私钥/`config.yaml`/`data/output/logs`，并输出文件数；
 - 发行包无法自签（无 keygen/issue/devtools），但能用冻结公钥验签由机主私钥签发的授权；改 `config.yaml` 公钥不影响验签结果。
 
 ---
@@ -207,7 +213,7 @@ python scripts/build_release.py --dest /path/gaojiang-dist.zip \
 |---|---|---|
 | GET | `/` | 工作台页面（含配置向导） |
 | GET/POST | `/api/config` | 配置状态 / 保存并测试连通 |
-| GET/POST/DELETE | `/api/license` | 授权状态 / 激活 / 退出 |
+| GET/POST/DELETE | `/api/license` | 授权状态（含机器码、plan、order、验签公钥来源）/ 激活 / 退出 |
 | GET | `/api/status` | 运行状态、试用/授权、当前项目进度 |
 | GET | `/api/projects` | 项目列表（含 `已完成/总章数`） |
 | GET | `/api/projects/{id}` | 项目详情（章节版本、失败章） |

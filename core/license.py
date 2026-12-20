@@ -65,9 +65,12 @@ REASON_MESSAGES = {
 
 
 def _raw_machine_fingerprint() -> str:
-    override = os.getenv("GAOJIANG_MACHINE_ID")
-    if override and override.strip():
-        return override.strip()
+    # 机器码环境变量只允许在「开发版 + 显式测试模式」下使用；
+    # 发行版彻底忽略，防止买家固定指纹后一码多机（N1）。
+    if not build_info.DISTRIBUTION and os.getenv("GAOJIANG_TEST_MODE") == "1":
+        override = os.getenv("GAOJIANG_MACHINE_ID")
+        if override and override.strip():
+            return override.strip()
 
     system = platform.system().lower()
     candidates = []
@@ -405,6 +408,8 @@ class LicenseManager:
             "distribution": build_info.DISTRIBUTION,
             "public_key_source": self.public_key_source(),
             "license_id": info.license_id,
+            "plan": info.to_dict()["plan"],
+            "order": info.to_dict()["order"],
             "buyer": info.buyer,
             "expires_at": info.expires_at,
             "max_chapters": ent["max_chapters"],

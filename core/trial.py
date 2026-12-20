@@ -2,20 +2,21 @@
 
 - 计数落在操作系统用户数据目录，与项目无关：
   Windows: %LOCALAPPDATA%\\Gaojiang\\trial.json
-  Linux/macOS: ~/.gaojang/trial.json
+  Linux/macOS: ~/.gaojiang/trial.json（旧拼写 ~/.gaojang 会自动迁移后删除）
 - 账本带 HMAC（密钥由机器码 + 内置盐派生），并绑定机器码：
   手改 chapters_used 归零、伪造/删除 hmac、换机器复制账本，都会校验失败并按「剩余 0 章」处理；
 - 账本缺失/损坏/HMAC 不匹配一律 fail closed，不自动修复、不重置；
 - 发行版（core.build_info.DISTRIBUTION=True）忽略 GAOJIANG_TRIAL_DIR；
   测试覆盖仅在非发行版且 GAOJIANG_TEST_MODE=1 时生效；
-- 已知边界：删除整个账本目录（含 .trial_seen）后重启会重新初始化——本地无服务端锚点，
-  这一点无法在纯离线架构内彻底阻止，已写入 README。
+- 已知边界：删除整个账本目录（含 .trial_seen）后重启会重新初始化；源码发行下 HMAC 盐可见。
+  这两点已写入 README 与买家 FAQ，正式发版以二进制产物缓解。
 """
 
 import hashlib
 import hmac
 import json
 import os
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,7 +29,29 @@ from core.license import machine_code
 
 TRIAL_FILE_NAME = "trial.json"
 SEEN_MARKER_NAME = ".trial_seen"
+LEGACY_DIR_NAME = ".gaojang"
 HMAC_SALT = "gaojiang-trial-ledger-hmac-v2:3f9c1a7e5b2d4086"
+
+
+def _migrate_legacy(directory: Path) -> None:
+    """旧目录 ~/.gaojang 存在时迁移到 ~/.gaojiang，迁移后删除旧目录"""
+    if directory.name != ".gaojiang":
+        return
+    legacy = directory.parent / LEGACY_DIR_NAME
+    if not legacy.exists() or directory.exists():
+        return
+    try:
+        shutil.move(str(legacy), str(directory))
+        logger.info(f"已迁移旧试用账本目录: {legacy} -> {directory}")
+        return
+    except OSError as exc:
+        logger.warning(f"迁移旧试用账本目录失败，尝试复制: {exc}")
+    try:
+        shutil.copytree(legacy, directory)
+        shutil.rmtree(legacy, ignore_errors=True)
+        logger.info(f"已复制并清理旧试用账本目录: {legacy} -> {directory}")
+    except OSError as exc:
+        logger.error(f"旧试用账本迁移失败（将按剩余 0 章处理）: {exc}")
 
 
 def _test_override_dir() -> Optional[Path]:
@@ -47,7 +70,7 @@ def default_trial_dir() -> Path:
     if sys.platform.startswith("win"):
         base = os.getenv("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
         return Path(base) / "Gaojiang"
-    return Path.home() / ".gaojang"
+    return Path.home() / ".gaojiang"
 
 
 def trial_path() -> Path:
@@ -85,7 +108,11 @@ class TrialLedger:
         max_chapters: int = 3,
         max_words: int = 10000,
     ):
-        self.directory = Path(directory) if directory else default_trial_dir()
+        if directory is None:
+            self.directory = default_trial_dir()
+            _migrate_legacy(self.directory)
+        else:
+            self.directory = Path(directory)
         self.path = self.directory / TRIAL_FILE_NAME
         self.marker = self.directory / SEEN_MARKER_NAME
         self.max_chapters = int(max_chapters)

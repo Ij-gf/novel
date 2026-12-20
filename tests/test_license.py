@@ -109,6 +109,40 @@ def test_wrong_machine_activation_rejected(home):
     assert manager.status()["licensed"] is False
 
 
+def test_distribution_ignores_machine_env(home, monkeypatch):
+    """N1：发行版必须忽略 GAOJIANG_MACHINE_ID；开发版仅测试模式生效"""
+    from core import build_info
+    from core.license import machine_code
+
+    monkeypatch.setattr(build_info, "DISTRIBUTION", True)
+    monkeypatch.setenv("GAOJIANG_TEST_MODE", "1")
+    real = machine_code()
+    monkeypatch.setenv("GAOJIANG_MACHINE_ID", "FORGED-MACHINE-X")
+    assert machine_code() == real
+
+    monkeypatch.setattr(build_info, "DISTRIBUTION", False)
+    assert machine_code() != real
+
+    monkeypatch.delenv("GAOJIANG_TEST_MODE")
+    assert machine_code() == real
+
+
+def test_status_exposes_plan_and_order(home):
+    """N5：状态接口需回显 plan / order 便于售后核对"""
+    manager = LicenseManager(home)
+    private_hex, _ = ensure_dev_keypair(manager)
+    token = sign_payload(
+        build_payload(machine_code(), "studio", buyer="售后核对",
+                      plan="studio", order="ORD-N5-001"),
+        private_hex,
+    )
+    assert manager.activate(token).valid is True
+    status = manager.status()
+    assert status["plan"] == "studio"
+    assert status["order"] == "ORD-N5-001"
+    assert status["machine"] == machine_code()
+
+
 def test_ledger_idempotent(home):
     ledger = LicenseLedger(home / "data" / "licenses" / "orders.csv")
     row = {
