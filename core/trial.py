@@ -1,12 +1,19 @@
-"""整机试用账本（B-1）
+"""整机试用账本（B-1 / B1-R）
 
 - 计数落在操作系统用户数据目录，与项目无关：
   Windows: %LOCALAPPDATA%\\Gaojiang\\trial.json
-  Linux/macOS: ~/.gaojang/trial.json（可用 GAOJIANG_TRIAL_DIR 覆盖，仅测试/便携场景）
-- 账本缺失或损坏时按「剩余 0 章」处理（fail closed）；不自动修复、不重置。
-- 已授权用户不受限，但试用计数仍然累计（授权到期后不能重新白嫖）。
+  Linux/macOS: ~/.gaojang/trial.json
+- 账本带 HMAC（密钥由机器码 + 内置盐派生），并绑定机器码：
+  手改 chapters_used 归零、伪造/删除 hmac、换机器复制账本，都会校验失败并按「剩余 0 章」处理；
+- 账本缺失/损坏/HMAC 不匹配一律 fail closed，不自动修复、不重置；
+- 发行版（core.build_info.DISTRIBUTION=True）忽略 GAOJIANG_TRIAL_DIR；
+  测试覆盖仅在非发行版且 GAOJIANG_TEST_MODE=1 时生效；
+- 已知边界：删除整个账本目录（含 .trial_seen）后重启会重新初始化——本地无服务端锚点，
+  这一点无法在纯离线架构内彻底阻止，已写入 README。
 """
 
+import hashlib
+import hmac
 import json
 import os
 import sys
@@ -16,14 +23,27 @@ from typing import Any, Dict, Optional, Tuple
 
 from loguru import logger
 
+from core import build_info
+from core.license import machine_code
+
 TRIAL_FILE_NAME = "trial.json"
 SEEN_MARKER_NAME = ".trial_seen"
+HMAC_SALT = "gaojiang-trial-ledger-hmac-v2:3f9c1a7e5b2d4086"
+
+
+def _test_override_dir() -> Optional[Path]:
+    if build_info.DISTRIBUTION:
+        return None
+    if os.getenv("GAOJIANG_TEST_MODE") != "1":
+        return None
+    value = os.getenv("GAOJIANG_TRIAL_DIR")
+    return Path(value).expanduser() if value else None
 
 
 def default_trial_dir() -> Path:
-    override = os.getenv("GAOJIANG_TRIAL_DIR")
-    if override:
-        return Path(override).expanduser()
+    override = _test_override_dir()
+    if override is not None:
+        return override
     if sys.platform.startswith("win"):
         base = os.getenv("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
         return Path(base) / "Gaojiang"
@@ -34,8 +54,30 @@ def trial_path() -> Path:
     return default_trial_dir() / TRIAL_FILE_NAME
 
 
+def _hmac_key(machine: str) -> bytes:
+    return hmac.new(HMAC_SALT.encode("utf-8"), machine.encode("utf-8"), hashlib.sha256).digest()
+
+
+def _hmac_source(state: Dict[str, Any]) -> bytes:
+    payload = {
+        "version": int(state.get("version", 1)),
+        "chapters_used": int(state.get("chapters_used", 0)),
+        "words_used": int(state.get("words_used", 0)),
+        "machine": str(state.get("machine", "")),
+        "created_at": state.get("created_at"),
+        "updated_at": state.get("updated_at"),
+    }
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+
+
+def _digest(state: Dict[str, Any], machine: str) -> str:
+    return hmac.new(_hmac_key(machine), _hmac_source(state), hashlib.sha256).hexdigest()
+
+
 class TrialLedger:
-    """整机试用计数（缺失/损坏 = 剩余 0 章）"""
+    """整机试用计数（缺失/损坏/被篡改 = 剩余 0 章）"""
 
     def __init__(
         self,
@@ -48,11 +90,12 @@ class TrialLedger:
         self.marker = self.directory / SEEN_MARKER_NAME
         self.max_chapters = int(max_chapters)
         self.max_words = int(max_words)
+        self.machine = machine_code()
 
     # ===== 读取 =====
 
     def load(self) -> Optional[Dict[str, Any]]:
-        """返回合法账本；缺失/损坏返回 None（调用方须按剩余 0 处理）"""
+        """返回通过 HMAC 与机器码校验的账本；否则 None（调用方须按剩余 0 处理）"""
         if not self.path.exists():
             return None
         try:
@@ -63,10 +106,18 @@ class TrialLedger:
             words = int(data.get("words_used", 0))
             if chapters < 0 or words < 0:
                 return None
+            if str(data.get("machine", "")) != self.machine:
+                logger.warning("试用账本与当前机器码不匹配，按剩余 0 章处理")
+                return None
+            expected = _digest(data, self.machine)
+            if not hmac.compare_digest(str(data.get("hmac", "")), expected):
+                logger.warning("试用账本 HMAC 校验失败（疑似被修改），按剩余 0 章处理")
+                return None
             return {
                 "version": int(data.get("version", 1)),
                 "chapters_used": chapters,
                 "words_used": words,
+                "machine": str(data.get("machine")),
                 "created_at": data.get("created_at"),
                 "updated_at": data.get("updated_at"),
             }
@@ -83,23 +134,26 @@ class TrialLedger:
             return
         self.directory.mkdir(parents=True, exist_ok=True)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        self._write({
-            "version": 1,
+        state = {
+            "version": 2,
             "chapters_used": 0,
             "words_used": 0,
+            "machine": self.machine,
             "created_at": now,
             "updated_at": now,
-        })
+        }
+        self._write(state)
         try:
             self.marker.write_text(now, encoding="utf-8")
         except OSError:
             pass
-        logger.info(f"已初始化整机试用账本: {self.path}")
+        logger.info(f"已初始化整机试用账本（HMAC + 机器绑定）: {self.path}")
 
-    def _write(self, data: Dict[str, Any]) -> None:
+    def _write(self, state: Dict[str, Any]) -> None:
+        state["hmac"] = _digest(state, self.machine)
         self.directory.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
         try:
             os.chmod(tmp, 0o600)
         except OSError:
@@ -137,6 +191,7 @@ class TrialLedger:
             return {
                 "valid": False,
                 "ledger_path": str(self.path),
+                "machine": self.machine,
                 "chapters_used": None,
                 "words_used": None,
                 "max_chapters": self.max_chapters,
@@ -149,6 +204,7 @@ class TrialLedger:
         return {
             "valid": True,
             "ledger_path": str(self.path),
+            "machine": self.machine,
             "chapters_used": int(state["chapters_used"]),
             "words_used": int(state["words_used"]),
             "max_chapters": self.max_chapters,

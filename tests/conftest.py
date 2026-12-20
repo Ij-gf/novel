@@ -26,6 +26,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("GAOJIANG_HOME", str(tmp_path))
     monkeypatch.setenv("GAOJIANG_MOCK", "1")
     monkeypatch.setenv("GAOJIANG_TRIAL_DIR", str(tmp_path / "trial"))
+    monkeypatch.setenv("GAOJIANG_TEST_MODE", "1")
     monkeypatch.delenv("GAOJIANG_MOCK_FAIL_CHAPTERS", raising=False)
     return tmp_path
 
@@ -38,10 +39,11 @@ def service(home):
 
 
 def make_license(home: Path, machine: str = None) -> str:
-    from core.license import LicenseManager, build_payload, machine_code, sign_payload
+    from core.license import LicenseManager, build_payload, machine_code
+    from license.devtools import ensure_dev_keypair, sign_payload
 
     manager = LicenseManager(home)
-    private_hex, _ = manager.ensure_dev_keypair()
+    private_hex, _ = ensure_dev_keypair(manager)
     payload = build_payload(machine or machine_code(), "standard", buyer="pytest", amount=149)
     return sign_payload(payload, private_hex)
 

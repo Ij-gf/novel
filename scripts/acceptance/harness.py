@@ -32,10 +32,11 @@ def free_port() -> int:
 
 def issue_license(home: Path, machine: str = None, edition: str = "standard") -> str:
     """用本机开发密钥签发一张绑定当前机器码的许可证"""
-    from core.license import LicenseManager, build_payload, machine_code, sign_payload
+    from core.license import LicenseManager, build_payload, machine_code
+    from license.devtools import ensure_dev_keypair, sign_payload
 
     manager = LicenseManager(home)
-    private_hex, _public_hex = manager.ensure_dev_keypair()
+    private_hex, _public_hex = ensure_dev_keypair(manager)
     payload = build_payload(machine or machine_code(), edition=edition, buyer="验收用例", amount=149)
     return sign_payload(payload, private_hex)
 
@@ -70,7 +71,8 @@ class Server:
         env = os.environ.copy()
         env["GAOJIANG_HOME"] = str(self.home)
         env["GAOJIANG_MOCK"] = "1"
-        # 整机试用账本隔离到本次验收目录，避免污染真实 ~/.gaojang 并保证可重复
+        # 整机试用账本隔离：仅开发版 + TEST_MODE 生效（发行版会忽略）
+        env["GAOJIANG_TEST_MODE"] = "1"
         env["GAOJIANG_TRIAL_DIR"] = str(self.home / "trial")
         env.pop("GAOJIANG_MOCK_FAIL_CHAPTERS", None)
         env.update(self.env_extra)

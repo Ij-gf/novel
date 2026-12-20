@@ -25,9 +25,9 @@ from core.license import (
     LicenseManager,
     build_payload,
     machine_code,
-    sign_payload,
     verify_token,
 )
+from license.devtools import ensure_dev_keypair, sign_payload
 
 
 def _home(value: str = "") -> Path:
@@ -61,7 +61,7 @@ def main(argv=None) -> int:
     ledger = _ledger(home)
 
     if args.init_key:
-        private_hex, public_hex = manager.ensure_dev_keypair()
+        private_hex, public_hex = ensure_dev_keypair(manager)
         print(f"私钥文件（仅本机，勿分发）: {manager.private_key_path}")
         print(f"公钥文件（可内置到客户端）: {manager.public_key_path}")
         print(f"PUBLIC_KEY: {public_hex}")
@@ -87,7 +87,7 @@ def main(argv=None) -> int:
         print(json.dumps(info.to_dict(), ensure_ascii=False, indent=2))
         return 0 if info.valid else 1
 
-    private_hex, _public_hex = manager.ensure_dev_keypair()
+    private_hex, _public_hex = ensure_dev_keypair(manager)
     target_machine = (args.machine or machine_code()).strip()
 
     existing = ledger.find_by_machine(target_machine)

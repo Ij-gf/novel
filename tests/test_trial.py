@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 
 import pytest
 
@@ -54,6 +55,60 @@ def test_trial_ledger_corrupt_fails_closed(tmp_path):
     assert ledger.allows()[0] is False
     assert ledger.snapshot()["valid"] is False
     assert ledger.snapshot()["remaining_chapters"] == 0
+
+
+def test_trial_ledger_hmac_detects_tamper(tmp_path):
+    """手改 chapters_used 归零 / 换机器码 / 坏 HMAC 都必须 fail closed"""
+    ledger = TrialLedger(tmp_path / "trial", max_chapters=3, max_words=10000)
+    ledger.ensure_initialized()
+    ledger.charge(2500)
+    ledger.charge(2500)
+    ledger.charge(2500)
+    assert ledger.snapshot()["remaining_chapters"] == 0
+
+    original = json.loads(ledger.path.read_text(encoding="utf-8"))
+    assert len(original["hmac"]) == 64
+    assert original["machine"] == ledger.machine
+
+    tampered = dict(original, chapters_used=0, words_used=0)
+    ledger.path.write_text(json.dumps(tampered), encoding="utf-8")
+    assert ledger.load() is None
+    assert ledger.allows()[0] is False
+
+    broken = dict(original, hmac="0" * 64)
+    ledger.path.write_text(json.dumps(broken), encoding="utf-8")
+    assert ledger.allows()[0] is False
+
+    foreign = dict(original, machine="AAAA-BBBB-CCCC-DDDD")
+    ledger.path.write_text(json.dumps(foreign), encoding="utf-8")
+    assert ledger.allows()[0] is False
+
+
+def test_trial_dir_override_requires_test_mode(home, tmp_path, monkeypatch):
+    from core.trial import default_trial_dir
+
+    monkeypatch.delenv("GAOJIANG_TEST_MODE", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "fake_home"))
+    monkeypatch.setenv("GAOJIANG_TRIAL_DIR", str(tmp_path / "override"))
+    if not sys.platform.startswith("win"):
+        assert str(default_trial_dir()) != str(tmp_path / "override")
+        assert str(default_trial_dir()).endswith(".gaojang")
+
+    monkeypatch.setenv("GAOJIANG_TEST_MODE", "1")
+    assert str(tmp_path / "override") == str(default_trial_dir())
+
+
+def test_trial_dir_override_ignored_in_distribution(home, tmp_path, monkeypatch):
+    from core import build_info
+    from core.trial import default_trial_dir
+
+    monkeypatch.setenv("GAOJIANG_TEST_MODE", "1")
+    monkeypatch.setenv("GAOJIANG_TRIAL_DIR", str(tmp_path / "override"))
+    monkeypatch.setenv("HOME", str(tmp_path / "fake_home"))
+    monkeypatch.setattr(build_info, "DISTRIBUTION", True)
+    path = str(default_trial_dir())
+    assert path != str(tmp_path / "override")
+    assert str(tmp_path / "fake_home") in path
 
 
 def test_new_project_cannot_reset_trial(service):

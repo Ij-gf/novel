@@ -1,21 +1,22 @@
 """打包工具：开发/发码包 与 用户发行包
 
 用法：
-    # 开发/发码包（给机主，保留 keygen / issue / build_release）
-    python scripts/build_release.py --dest /path/gaojiang-mvp-v2.zip
+    # 开发/发码包（给机主，保留 devtools / keygen / issue / build_release / 验收）
+    python scripts/build_release.py --dest /path/gaojiang-mvp-v3.zip
 
     # 用户发行包（物理剔除签名能力，必须内置非空公钥）
     python scripts/build_release.py --dest /path/gaojiang-dist.zip --distribution --public-key <64位hex>
 
-排除项（两种包都排除）：
-- .venv / __pycache__ / .git / .pytest_cache / dist / build / *.egg-info
-- keys/（私钥）、config.yaml（本机配置）、data/ output/ logs/（运行数据）
-- *.pyc / *.log / *.bak / *.zip
+两种包都排除：.venv / __pycache__ / .git / .pytest_cache / keys / config.yaml /
+data / output / logs / *.pyc / *.log / *.bak / *.zip
 
-发行包额外剔除（物理移除发码/自签能力）：
-- license/keygen.py、license/issue.py、license/__main__.py
-- scripts/build_release.py、scripts/acceptance/、scripts/run_acceptance.py、tests/
-并在打包时把公钥注入 config.example.yaml 与内建默认配置 core/config.py。
+发行包额外物理剔除（路径段判断，避免斜杠规则失效）：
+- 任意路径段为 tests
+- 以 scripts/acceptance/ 开头的全部文件
+- scripts/run_acceptance.py
+- license/keygen.py、license/issue.py、license/devtools.py、license/__main__.py
+- scripts/build_release.py
+并把公钥写入 core/build_info.py（DISTRIBUTION=True + FROZEN_PUBLIC_KEY）与 config.example.yaml。
 """
 
 import argparse
@@ -25,7 +26,7 @@ import re
 import sys
 import zipfile
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,16 +48,25 @@ EXCLUDE_DIRS = {
 EXCLUDE_FILES = {"config.yaml", ".DS_Store", "Thumbs.db"}
 EXCLUDE_SUFFIXES = {".pyc", ".pyo", ".log", ".bak", ".zip"}
 
-DIST_EXCLUDE_PATHS = {
+DIST_EXCLUDE_FILES = {
     "license/keygen.py",
     "license/issue.py",
+    "license/devtools.py",
     "license/__main__.py",
     "scripts/build_release.py",
     "scripts/run_acceptance.py",
 }
-DIST_EXCLUDE_DIRS = {"tests", "scripts/acceptance"}
 
 PUBLIC_KEY_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def _is_distribution_excluded(relative: Path) -> bool:
+    parts = relative.parts
+    if "tests" in parts:
+        return True
+    if len(parts) >= 2 and parts[0] == "scripts" and parts[1] == "acceptance":
+        return True
+    return relative.as_posix() in DIST_EXCLUDE_FILES
 
 
 def _iter_files(distribution: bool) -> Iterable[Tuple[Path, Path]]:
@@ -71,11 +81,8 @@ def _iter_files(distribution: bool) -> Iterable[Tuple[Path, Path]]:
             continue
         if "private" in relative.name.lower() and path.suffix == ".key":
             continue
-        if distribution:
-            if relative.as_posix() in DIST_EXCLUDE_PATHS:
-                continue
-            if parts & DIST_EXCLUDE_DIRS:
-                continue
+        if distribution and _is_distribution_excluded(relative):
+            continue
         yield path, relative
 
 
@@ -130,6 +137,25 @@ def _inject_python_public_key(text: str, public_key: str) -> str:
     return replaced
 
 
+def _inject_build_info(text: str, public_key: str) -> str:
+    text, dist_count = re.subn(r"^DISTRIBUTION\s*=\s*False\s*$", "DISTRIBUTION = True", text, count=1, flags=re.M)
+    if dist_count != 1:
+        raise RuntimeError("无法在 core/build_info.py 中定位 DISTRIBUTION = False")
+    text, key_count = re.subn(
+        r'^FROZEN_PUBLIC_KEY\s*=\s*"[^"]*"\s*$',
+        f'FROZEN_PUBLIC_KEY = "{public_key}"',
+        text,
+        count=1,
+        flags=re.M,
+    )
+    if key_count != 1:
+        raise RuntimeError("无法在 core/build_info.py 中定位 FROZEN_PUBLIC_KEY")
+    text, build_count = re.subn(r'^BUILD_ID\s*=\s*"[^"]*"\s*$', 'BUILD_ID = "distribution"', text, count=1, flags=re.M)
+    if build_count != 1:
+        raise RuntimeError("无法在 core/build_info.py 中定位 BUILD_ID")
+    return text
+
+
 def _validate_key(public_key: str, distribution: bool) -> str:
     if not distribution:
         return public_key
@@ -138,6 +164,28 @@ def _validate_key(public_key: str, distribution: bool) -> str:
     if not PUBLIC_KEY_RE.match(public_key):
         raise ValueError("license.public_key 必须是 64 位十六进制（Ed25519 公钥）")
     return public_key
+
+
+def _assert_distribution_contents(archive: zipfile.ZipFile, public_key: str) -> None:
+    names = archive.namelist()
+    bad = []
+    for name in names:
+        parts_norm = name.rstrip("/")
+        if parts_norm in DIST_EXCLUDE_FILES:
+            bad.append(name)
+        elif "tests" in parts_norm.split("/"):
+            bad.append(name)
+        elif parts_norm.startswith("scripts/acceptance/"):
+            bad.append(name)
+    if bad:
+        raise RuntimeError("发行包仍包含禁止分发的路径: " + ", ".join(sorted(bad)[:10]))
+
+    build_info = archive.read("core/build_info.py").decode("utf-8")
+    if "DISTRIBUTION = True" not in build_info or public_key not in build_info:
+        raise RuntimeError("发行包 build_info 注入失败")
+    example = archive.read("config.example.yaml").decode("utf-8")
+    if public_key not in example:
+        raise RuntimeError("发行包 config.example.yaml 未写入公钥")
 
 
 def build(dest: Path, distribution: bool = False, public_key: str = "") -> Dict[str, object]:
@@ -152,12 +200,14 @@ def build(dest: Path, distribution: bool = False, public_key: str = "") -> Dict[
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path, relative in files:
             name = relative.as_posix()
-            if distribution and name in ("config.example.yaml", "core/config.py"):
+            if distribution and name in ("config.example.yaml", "core/config.py", "core/build_info.py"):
                 text = path.read_text(encoding="utf-8")
                 if name == "config.example.yaml":
                     text = _inject_yaml_public_key(text, public_key)
-                else:
+                elif name == "core/config.py":
                     text = _inject_python_public_key(text, public_key)
+                else:
+                    text = _inject_build_info(text, public_key)
                 archive.writestr(name, text)
             else:
                 archive.write(path, name)
@@ -172,13 +222,10 @@ def build(dest: Path, distribution: bool = False, public_key: str = "") -> Dict[
             or name.startswith(("data/", "output/", "logs/"))
         ]
         if distribution:
-            forbidden = [name for name in names if name in DIST_EXCLUDE_PATHS]
-            if forbidden:
-                leaked.extend(forbidden)
-            example = archive.read("config.example.yaml").decode("utf-8")
-            builtin = archive.read("core/config.py").decode("utf-8")
-            if public_key not in example or public_key not in builtin:
-                raise RuntimeError("发行包公钥注入失败")
+            _assert_distribution_contents(archive, public_key)
+
+    if leaked:
+        raise RuntimeError("压缩包包含敏感文件: " + ", ".join(leaked))
 
     data = dest.read_bytes()
     return {
@@ -206,9 +253,6 @@ def main() -> int:
         print(f"构建失败: {exc}", file=sys.stderr)
         return 2
 
-    if result["leaked_sensitive"]:
-        print("【错误】压缩包包含敏感/发码文件: " + ", ".join(result["leaked_sensitive"]))
-        return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print(
         f"打包完成（{result['mode']}）: {result['path']} | {result['size_mb']} MB | "

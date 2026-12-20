@@ -26,7 +26,8 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from core.config import Config
-from core.license import LicenseManager, generate_keypair  # noqa: E402
+from core.license import LicenseManager  # noqa: E402
+from license.devtools import generate_keypair  # noqa: E402
 
 _PUBLIC_KEY_LINE = re.compile(r"^(\s*public_key:\s*)(.*)$")
 

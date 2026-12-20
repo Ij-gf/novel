@@ -10,11 +10,10 @@ from core.ledger import LicenseLedger
 from core.license import (
     LicenseManager,
     build_payload,
-    generate_keypair,
     machine_code,
-    sign_payload,
     verify_token,
 )
+from license.devtools import ensure_dev_keypair, generate_keypair, sign_payload
 
 
 def test_sign_and_verify():
@@ -102,7 +101,7 @@ def test_manager_activate_and_trial_limits(home):
 
 def test_wrong_machine_activation_rejected(home):
     manager = LicenseManager(home)
-    manager.ensure_dev_keypair()
+    ensure_dev_keypair(manager)
     token = make_license(home, machine="9999-8888-7777-6666")
     info = manager.activate(token)
     assert info.valid is False

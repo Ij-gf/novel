@@ -2,6 +2,8 @@
 
 - 许可证是 Ed25519 签名的自包含字符串：GJ1.<base64url(payload)>.<base64url(signature)>
 - 客户端只持有公钥，无法伪造新授权；私钥仅保存在发码人本机（keys/，已 gitignore）
+- 签发能力在 license/devtools.py，发行包物理剔除，因此发行版不能自签
+- 发行版验签只认 core/build_info.py 的 FROZEN_PUBLIC_KEY，忽略可写的 config.yaml
 - 许可证内绑定机器码，换机校验返回 MACHINE_MISMATCH
 - 全程不依赖任何在线服务，可纯离线单测
 """
@@ -19,9 +21,10 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from loguru import logger
+
+from core import build_info
 
 TOKEN_PREFIX = "GJ1"
 
@@ -108,10 +111,6 @@ def machine_code() -> str:
 # ===== 编解码 =====
 
 
-def _b64e(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
 def _b64d(text: str) -> bytes:
     padding = "=" * (-len(text) % 4)
     return base64.urlsafe_b64decode(text + padding)
@@ -124,29 +123,6 @@ def canonical_payload(payload: Dict[str, Any]) -> bytes:
 
 
 # ===== 密钥 =====
-
-
-def generate_keypair() -> Tuple[str, str]:
-    """生成 (私钥 hex, 公钥 hex)"""
-    private_key = Ed25519PrivateKey.generate()
-    private_hex = private_key.private_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PrivateFormat.Raw,
-        encryption_algorithm=serialization.NoEncryption(),
-    ).hex()
-    public_hex = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    ).hex()
-    return private_hex, public_hex
-
-
-def sign_payload(payload: Dict[str, Any], private_key_hex: str) -> str:
-    """对 payload 签名，返回授权串"""
-    private_key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(private_key_hex))
-    message = canonical_payload(payload)
-    signature = private_key.sign(message)
-    return f"{TOKEN_PREFIX}.{_b64e(message)}.{_b64e(signature)}"
 
 
 def _split_token(token: str) -> Tuple[bytes, bytes]:
@@ -323,6 +299,9 @@ class LicenseManager:
         return self.keys_dir / "license_public.key"
 
     def public_key(self) -> str:
+        """验签公钥：发行版只认构建期冻结常量，开发版才读本机配置/密钥文件"""
+        if build_info.DISTRIBUTION:
+            return build_info.FROZEN_PUBLIC_KEY.strip()
         config_key = self.config.license_public_key if self.config is not None else ""
         if config_key:
             return config_key.strip()
@@ -330,23 +309,15 @@ class LicenseManager:
             return self.public_key_path.read_text(encoding="utf-8").strip()
         return ""
 
-    def ensure_dev_keypair(self) -> Tuple[str, str]:
-        """发码人本机：确保存在 Ed25519 密钥对（私钥不入库、不出本机）"""
-        self.keys_dir.mkdir(parents=True, exist_ok=True)
-        if self.private_key_path.exists() and self.public_key_path.exists():
-            return (
-                self.private_key_path.read_text(encoding="utf-8").strip(),
-                self.public_key_path.read_text(encoding="utf-8").strip(),
-            )
-        private_hex, public_hex = generate_keypair()
-        self.private_key_path.write_text(private_hex, encoding="utf-8")
-        self.public_key_path.write_text(public_hex, encoding="utf-8")
-        try:
-            os.chmod(self.private_key_path, 0o600)
-        except OSError:
-            pass
-        logger.warning("已生成新的授权密钥对：公钥可内置/分发，私钥仅限本机保管")
-        return private_hex, public_hex
+    def public_key_source(self) -> str:
+        if build_info.DISTRIBUTION:
+            return "build_info.FROZEN_PUBLIC_KEY"
+        config_key = self.config.license_public_key if self.config is not None else ""
+        if config_key:
+            return "config"
+        if self.public_key_path.exists():
+            return "keys/license_public.key"
+        return "none"
 
     # --- 授权文件 ---
 
@@ -431,6 +402,8 @@ class LicenseManager:
             "edition": ent["edition"],
             "edition_name": ent["edition_name"],
             "machine": machine_code(),
+            "distribution": build_info.DISTRIBUTION,
+            "public_key_source": self.public_key_source(),
             "license_id": info.license_id,
             "buyer": info.buyer,
             "expires_at": info.expires_at,

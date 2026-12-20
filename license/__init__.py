@@ -1,33 +1,8 @@
-"""离线授权包（发码端 CLI）
+"""离线授权工具包（发码人侧）
 
-用法：
-    python -m license.issue --init-key                  # 首次：生成 Ed25519 密钥对（私钥仅存本机 keys/）
-    python -m license.issue --machine A1B2-C3D4-E5F6-7890 --buyer 张三 --amount 149
-    python -m license.issue --local                     # 给本机发码
-    python -m license.issue --verify <授权码>
-    python -m license.issue --list                      # 查看发码台账
-
-注意：本模块是「发码人」工具，不随客户端分发；客户端只需要公钥。
+- 客户端运行期只使用 core/license.py（验签）与 core/build_info.py（冻结公钥）；
+- 本包内的 keygen / issue / devtools 属发码工具，发行包会物理剔除；
+- 开发环境用法：
+    python -m license.keygen
+    python -m license.issue --machine <ID> --plan standard --order <订单号> --out license.txt
 """
-
-from core.license import (
-    EDITIONS,
-    LicenseManager,
-    Reason,
-    build_payload,
-    machine_code,
-    sign_payload,
-    verify_token,
-)
-from core.ledger import LicenseLedger
-
-__all__ = [
-    "EDITIONS",
-    "LicenseManager",
-    "Reason",
-    "build_payload",
-    "machine_code",
-    "sign_payload",
-    "verify_token",
-    "LicenseLedger",
-]

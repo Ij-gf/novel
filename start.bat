@@ -22,11 +22,15 @@ if not exist ".venv\Scripts\python.exe" (
         pause
         exit /b 1
     )
-    echo [2/3] 安装依赖（清华镜像，chromadb 为可选）...
-    ".venv\Scripts\python.exe" -m pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple
-    ".venv\Scripts\python.exe" -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
+    echo [2/3] 安装依赖（默认源优先，失败自动切清华镜像；chromadb 为可选）...
+    ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>nul
+    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
     if errorlevel 1 (
-        echo [警告] 依赖安装有失败项，服务可能仍可启动（离线 mock 模式）
+        echo [提示] 默认源安装失败，切换清华镜像重试 ...
+        ".venv\Scripts\python.exe" -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
+    )
+    if errorlevel 1 (
+        echo [警告] 依赖安装仍有失败项，服务可能仍可启动（离线 mock 模式）
     )
 ) else (
     echo [1/3] 虚拟环境已存在

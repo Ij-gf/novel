@@ -38,6 +38,7 @@ def main():
     env = os.environ.copy()
     env["GAOJIANG_HOME"] = str(home)
     env["GAOJIANG_MOCK"] = "1"
+    env["GAOJIANG_TEST_MODE"] = "1"
     env["GAOJIANG_TRIAL_DIR"] = str(home / "trial")
 
     log_file = open(home / "launch.log", "w", encoding="utf-8")

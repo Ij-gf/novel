@@ -22,6 +22,8 @@ SCRIPTS = [
     "f10_trial_ledger.py",
     "f11_distribution.py",
     "f12_security.py",
+    "f13_distribution_public_key.py",
+    "f14_trial_hmac.py",
 ]
 
 

@@ -36,22 +36,28 @@ python -m venv .venv
 
 配置模板见 [`config.example.yaml`](config.example.yaml)，也支持 `${DEEPSEEK_API_KEY}` 环境变量写法。
 
+> 依赖安装：`start.sh` / `start.bat` 默认先用官方源，失败会自动切换清华镜像重试；由于 `requirements.txt` 已锁定精确版本，个别版本在部分镜像可能尚未同步，遇到 404 时请稍后重试或临时改用官方源。
+
 > 没有 Key 也能启动：`GAOJIANG_MOCK=1` 或配置 `mock.enabled: true` 时使用离线 mock LLM，不产生任何 token 费用。
 
 ---
 
-## 免费试用：整机额度（B-1）
+## 免费试用：整机额度（B-1 / B1-R）
 
 - 试用计数是**整机账本**，与项目无关，新建项目不会重置；
 - 账本路径：
   - Windows：`%LOCALAPPDATA%\Gaojiang\trial.json`
   - Linux/macOS：`~/.gaojang/trial.json`
-  - 测试/便携可用环境变量 `GAOJIANG_TRIAL_DIR` 覆盖目录；
+- 账本**带 HMAC（密钥由机器码 + 内置盐派生）并绑定机器码**：手改 `chapters_used` 归零、伪造/删除 `hmac`、把账本复制到另一台机器，都会校验失败并按剩余 0 章处理；
 - 免费额度：**3 章 / 1 万字**（`trial.max_chapters` / `trial.max_words`）；
 - `start_novel`、`resume`、`generate_single_chapter`、`run_pipeline` 四个入口统一走同一闸门；
-- **账本缺失或损坏时按剩余 0 章处理（fail closed）**，不会自动重建/重置；
+- **账本缺失、损坏或 HMAC 不匹配一律按剩余 0 章处理（fail closed）**，不会自动重建/重置；
 - 已授权用户不受限，但用量仍累计（避免退授权后重新白嫖）；
 - `/api/status.trial` 与界面提示「整机剩余免费试用 N 章」。
+
+**测试专用开关**：`GAOJIANG_TRIAL_DIR` 仅在**非发行版**且 `GAOJIANG_TEST_MODE=1` 时生效（单元测试/验收用）；发行版会完全忽略该环境变量。
+
+**已知边界**：删除整个账本目录（含 `.trial_seen` 标记）后重启会重新初始化。纯离线架构没有服务端锚点，这一点无法彻底阻止，属已知残余风险。
 
 ---
 
@@ -81,20 +87,20 @@ python -m venv .venv
 | F8 | 发码台账 | `core/ledger.py`、`license/issue.py`、`/api/ledger` | `f8_ledger.py` |
 | F9 | 一键启动脚本 | `start.bat`、`start.sh`、`scripts/launch.py` | `f9_startup.py` |
 | F10 | 回归与冒烟 | `tests/`、`scripts/run_acceptance.py` | 见下 |
-| B-1 | 整机试用账本 | `core/trial.py` | `f10_trial_ledger.py` |
-| S-1 | 发行包/发码端物理分离 | `scripts/build_release.py --distribution` | `f11_distribution.py` |
+| B-1 | 整机试用账本（HMAC + 机器绑定） | `core/trial.py` | `f10_trial_ledger.py`、`f14_trial_hmac.py` |
+| S-1 | 发行包/发码端物理分离（公钥冻结） | `license/devtools.py`、`core/build_info.py`、`scripts/build_release.py` | `f11_distribution.py`、`f13_distribution_public_key.py` |
 | S-2 | 本机绑定 + 写操作头校验 | `web/app.py` (`LocalOnlyMiddleware`) | `f12_security.py` |
 
 ### 自测命令
 
 ```bash
-# 单元 / 集成测试（43 条，全部离线、无需 Key）
+# 单元 / 集成测试（46 条，全部离线、无需 Key）
 .venv/bin/python -m pytest -q
 
 # 语法检查
 .venv/bin/python -m compileall -q agents core storage utils web main.py license scripts tests
 
-# 12 条端到端验收（会启动真实 uvicorn 子进程，mock 模式）
+# 14 条端到端验收（会启动真实 uvicorn 子进程，mock 模式）
 .venv/bin/python scripts/run_acceptance.py
 ```
 
@@ -102,7 +108,11 @@ python -m venv .venv
 
 ## 离线授权（发码人使用）
 
-客户端只内置验签公钥，私钥仅保存在发码人本机 `keys/`（已 gitignore，绝不分发、不入库）。
+客户端只内置验签公钥；**签发/生成密钥的能力放在 `license/devtools.py`**，只存在于开发/发码包，发行包会物理剔除，因此买家无法自签。
+
+- 开发版：验签公钥来自 `config.yaml` 或 `keys/license_public.key`（便于本机测试）；
+- 发行版：`core/build_info.py` 中 `DISTRIBUTION=True` 且 `FROZEN_PUBLIC_KEY` 为构建期写入的常量，**验签只认该常量，完全忽略可写的 `config.yaml`**；
+- 私钥仅保存在发码人本机 `keys/`（已 gitignore，绝不分发、不入库）。
 
 ### 首次发布前：生成并备份生产密钥（必做）
 
@@ -146,21 +156,24 @@ python -m license.issue --list
 
 ---
 
-## 构建与分发（S-1）
+## 构建与分发（S-1 / PKG-1）
 
 ```bash
-# 开发/发码包（给机主）：保留 keygen / issue / build_release
-python scripts/build_release.py --dest /path/gaojiang-mvp-v2.zip
+# 开发/发码包（给机主）：保留 devtools / keygen / issue / build_release / 验收
+python scripts/build_release.py --dest /path/gaojiang-mvp-v3.zip
 
-# 用户发行包：物理剔除发码/自签能力，并内置公钥
+# 用户发行包：物理剔除发码/自签能力，并冻结公钥
 python scripts/build_release.py --dest /path/gaojiang-dist.zip \
     --distribution --public-key <64位hex公钥>
 ```
 
-- 发行包**物理剔除**：`license/keygen.py`、`license/issue.py`、`license/__main__.py`、`scripts/build_release.py`、`scripts/acceptance/`、`scripts/run_acceptance.py`、`tests/`；
-- 发行包构建时把公钥注入 `config.example.yaml` 与内建默认配置 `core/config.py`；**公钥为空/非法时构建直接失败（退出码 2）**；
-- 两种包都排除：`.venv`、`__pycache__`、`.git`、`keys/`、`config.yaml`、`data/`、`output/`、`logs/`、`*.pyc/*.log/*.bak`；
-- 发行包无法自签（无 keygen/issue），但能用内置公钥验签由机主私钥签发的授权。
+- 发行包**按路径段**物理剔除（不再依赖集合交集，`scripts/acceptance/` 规则确实生效）：
+  - 任意路径段为 `tests`
+  - 以 `scripts/acceptance/` 开头的全部文件、`scripts/run_acceptance.py`
+  - `license/keygen.py`、`license/issue.py`、`license/devtools.py`、`license/__main__.py`、`scripts/build_release.py`
+- 发行包构建时写入 `core/build_info.py`（`DISTRIBUTION = True` + `FROZEN_PUBLIC_KEY`），并向 `config.example.yaml` / 内建 `core/config.py` 写入同一公钥；**公钥为空/非法直接失败（退出码 2）**；
+- 构建后自动断言上述路径不存在、`build_info` 注入成功、无私钥/`config.yaml`/`data/output/logs`，并输出文件数；
+- 发行包无法自签（无 keygen/issue/devtools），但能用冻结公钥验签由机主私钥签发的授权；改 `config.yaml` 公钥不影响验签结果。
 
 ---
 
