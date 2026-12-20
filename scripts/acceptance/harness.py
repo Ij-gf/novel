@@ -70,8 +70,12 @@ class Server:
         env = os.environ.copy()
         env["GAOJIANG_HOME"] = str(self.home)
         env["GAOJIANG_MOCK"] = "1"
+        # 整机试用账本隔离到本次验收目录，避免污染真实 ~/.gaojang 并保证可重复
+        env["GAOJIANG_TRIAL_DIR"] = str(self.home / "trial")
         env.pop("GAOJIANG_MOCK_FAIL_CHAPTERS", None)
         env.update(self.env_extra)
+        if "GAOJIANG_TRIAL_DIR" in self.env_extra:
+            env["GAOJIANG_TRIAL_DIR"] = self.env_extra["GAOJIANG_TRIAL_DIR"]
 
         self._log_file = open(self.home / "server.log", "a", encoding="utf-8")
         self.proc = subprocess.Popen(
@@ -107,9 +111,23 @@ class Server:
             self._log_file.close()
             self._log_file = None
 
-    def request(self, method: str, path: str, payload=None, timeout: float = 240):
+    def request(
+        self,
+        method: str,
+        path: str,
+        payload=None,
+        timeout: float = 240,
+        headers: dict = None,
+        client_header: bool = True,
+        origin: str = None,
+    ):
+        final_headers = dict(headers or {})
+        if client_header:
+            final_headers.setdefault("X-Gaojiang-Client", "acceptance")
+        if origin:
+            final_headers["Origin"] = origin
         response = httpx.request(
-            method, self.base_url + path, json=payload, timeout=timeout
+            method, self.base_url + path, json=payload, headers=final_headers, timeout=timeout
         )
         try:
             body = response.json()

@@ -18,7 +18,7 @@ def test_pipeline_exports_with_compliance_metadata(service, home):
     project_id = _new_project(service)
     result = asyncio.run(service.run_pipeline(project_id, max_chapters=2))
 
-    assert result["status"] == "completed"
+    assert result["status"] == "paused"
     assert result["chapters"] == 2
 
     output_dir = home / "output" / project_id

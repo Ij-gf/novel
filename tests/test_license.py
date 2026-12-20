@@ -19,12 +19,18 @@ from core.license import (
 
 def test_sign_and_verify():
     private_hex, public_hex = generate_keypair()
-    token = sign_payload(build_payload("AAAA-BBBB-CCCC-DDDD", "standard", "张三", amount=149), private_hex)
+    token = sign_payload(
+        build_payload("AAAA-BBBB-CCCC-DDDD", "standard", "张三", amount=149,
+                      plan="standard", order="ORD-1"),
+        private_hex,
+    )
     info = verify_token(token, public_hex, "AAAA-BBBB-CCCC-DDDD")
     assert info.valid is True
     assert info.reason == "OK"
     assert info.edition == "standard"
     assert info.buyer == "张三"
+    assert info.to_dict()["plan"] == "standard"
+    assert info.to_dict()["order"] == "ORD-1"
 
 
 def test_tamper_one_byte_returns_false():
@@ -107,7 +113,8 @@ def test_wrong_machine_activation_rejected(home):
 def test_ledger_idempotent(home):
     ledger = LicenseLedger(home / "data" / "licenses" / "orders.csv")
     row = {
-        "order_id": "ORD-1",
+        "order": "ORD-1",
+        "plan": "standard",
         "buyer": "张三",
         "machine_code": "AAAA-BBBB-CCCC-DDDD",
         "license_token": "GJ1.x.y",
@@ -115,15 +122,17 @@ def test_ledger_idempotent(home):
         "amount": "149.00",
     }
     first = ledger.append(row)
-    second = ledger.append({**row, "order_id": "ORD-2"})
-    assert first["order_id"] == second["order_id"] == "ORD-1"
+    second = ledger.append({**row, "order": "ORD-2"})
+    assert first["order"] == second["order"] == "ORD-1"
     rows = ledger.rows()
     assert len(rows) == 1
+    assert rows[0]["plan"] == "standard"
     assert ledger.summary()["amount_total"] == 149.0
     with open(ledger.path, encoding="utf-8", newline="") as f:
         header = next(csv.reader(f))
     assert header == [
-        "order_id",
+        "order",
+        "plan",
         "buyer",
         "machine_code",
         "license_token",

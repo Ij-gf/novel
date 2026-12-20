@@ -19,6 +19,9 @@ SCRIPTS = [
     "f7_export.py",
     "f8_ledger.py",
     "f9_startup.py",
+    "f10_trial_ledger.py",
+    "f11_distribution.py",
+    "f12_security.py",
 ]
 
 

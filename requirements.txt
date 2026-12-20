@@ -1,25 +1,25 @@
-# 稿匠 · AI 小说创作工作台 运行依赖
-# 说明：chromadb 为可选依赖（缺失时自动降级为本地关键词检索），见 requirements-optional.txt
+# 稿匠 · AI 小说创作工作台 运行依赖（已锁版本）
+# 说明：chromadb 为可选依赖，未在本机验证，见 requirements-optional.txt
 
 # DeepSeek API（OpenAI 兼容协议）
-openai>=1.0.0
+openai==3.74.1
 
 # 配置文件
-pyyaml>=6.0
+PyYAML==6.0.5
 
 # 进度显示
-tqdm>=4.66.0
+tqdm==4.70.2
 
 # 日志
-loguru>=0.7.0
+loguru==0.8.0
 
 # HTTP 请求（配置向导连通性校验）
-httpx>=0.25.0
+httpx==0.29.0
 
 # Web框架
-fastapi>=0.104.0
-uvicorn[standard]>=0.24.0
-websockets>=12.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+websockets==17.4
 
 # 离线授权（Ed25519 签名 / 验签）
-cryptography>=41.0.0
+cryptography==51.0.1

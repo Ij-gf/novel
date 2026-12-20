@@ -6,8 +6,14 @@ let lastStatus = null;
 // ===== 基础请求 =====
 
 async function api(path, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    if (method !== 'GET' && method !== 'HEAD') {
+        // 本机服务要求所有写操作携带该自定义头（S-2）
+        headers['X-Gaojiang-Client'] = 'web';
+    }
     const response = await fetch(path, {
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         ...options,
     });
     let data = {};
@@ -160,9 +166,13 @@ function applyStatus(status) {
 
     show('trialBar', !license.licensed);
     if (!license.licensed) {
-        const trial = (status.config && status.config.trial) || {};
-        document.getElementById('trialText').textContent =
-            `免费试用：仅支持前 ${trial.max_chapters || 3} 章 / ${trial.max_words || 10000} 字`;
+        const trial = status.trial || {};
+        const remaining = Number.isFinite(trial.remaining_chapters)
+            ? trial.remaining_chapters
+            : 0;
+        document.getElementById('trialText').textContent = trial.valid
+            ? `整机剩余免费试用 ${remaining} 章（上限 ${trial.max_chapters || 3} 章 / ${trial.max_words || 10000} 字，与项目无关）`
+            : '试用账本缺失或损坏，剩余 0 章，请激活授权';
     }
 
     // 配置向导：未配置时主体显示
@@ -179,8 +189,8 @@ function applyStatus(status) {
     if (!document.getElementById('modelName').value) {
         document.getElementById('modelName').value = config.pro_model || 'deepseek-chat';
     }
-    if (!document.getElementById('outputDir').value) {
-        document.getElementById('outputDir').value = config.output_dir || './output';
+    if (!document.getElementById('outputDirInput').value) {
+        document.getElementById('outputDirInput').value = config.output_dir || './output';
     }
 
     const project = status.project || {};
@@ -224,7 +234,7 @@ async function saveConfig() {
         base_url: document.getElementById('baseUrl').value.trim() || null,
         pro_model: document.getElementById('modelName').value.trim() || null,
         flash_model: document.getElementById('modelName').value.trim() || null,
-        output_dir: document.getElementById('outputDir').value.trim() || null,
+        output_dir: document.getElementById('outputDirInput').value.trim() || null,
         mock: document.getElementById('mockMode').checked,
     };
 
@@ -413,6 +423,7 @@ function statusText(status) {
     const map = {
         created: '未开始',
         running: '进行中',
+        paused: '已暂停（未达计划章数）',
         completed: '已完成',
         completed_with_drafts: '完成（有草稿）',
         trial_limit: '试用额度用尽',

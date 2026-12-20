@@ -197,6 +197,8 @@ class LicenseInfo:
             "reason": self.reason,
             "message": self.message,
             "edition": self.edition,
+            "plan": self.payload.get("plan", self.edition),
+            "order": self.payload.get("order", ""),
             "license_id": self.license_id,
             "machine": self.machine,
             "buyer": self.buyer,
@@ -269,6 +271,8 @@ def build_payload(
     license_id: Optional[str] = None,
     amount: Optional[float] = None,
     expires_at: Optional[str] = None,
+    plan: Optional[str] = None,
+    order: Optional[str] = None,
 ) -> Dict[str, Any]:
     if edition not in EDITIONS:
         raise ValueError(f"未知授权版本: {edition}")
@@ -276,6 +280,8 @@ def build_payload(
     return {
         "v": 1,
         "edition": edition,
+        "plan": plan or edition,
+        "order": order or "",
         "machine": machine,
         "buyer": buyer,
         "license_id": license_id

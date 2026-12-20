@@ -24,7 +24,7 @@
 
 ```bash
 python -m venv .venv
-.venv/bin/pip install -r requirements.txt          # chromadb 可选，见 requirements-optional.txt
+.venv/bin/pip install -r requirements.txt          # 已锁版本；chromadb 可选，见 requirements-optional.txt
 .venv/bin/python scripts/launch.py                 # 等价于 python web/app.py
 ```
 
@@ -40,31 +40,61 @@ python -m venv .venv
 
 ---
 
-## 功能与验收（F1–F10）
+## 免费试用：整机额度（B-1）
+
+- 试用计数是**整机账本**，与项目无关，新建项目不会重置；
+- 账本路径：
+  - Windows：`%LOCALAPPDATA%\Gaojiang\trial.json`
+  - Linux/macOS：`~/.gaojang/trial.json`
+  - 测试/便携可用环境变量 `GAOJIANG_TRIAL_DIR` 覆盖目录；
+- 免费额度：**3 章 / 1 万字**（`trial.max_chapters` / `trial.max_words`）；
+- `start_novel`、`resume`、`generate_single_chapter`、`run_pipeline` 四个入口统一走同一闸门；
+- **账本缺失或损坏时按剩余 0 章处理（fail closed）**，不会自动重建/重置；
+- 已授权用户不受限，但用量仍累计（避免退授权后重新白嫖）；
+- `/api/status.trial` 与界面提示「整机剩余免费试用 N 章」。
+
+---
+
+## 本机安全（S-2）
+
+- 服务**只绑定 `127.0.0.1`**，`--host` 传入非回环地址会被忽略并告警；
+- CORS 只允许 `http://127.0.0.1:<实际端口>` 与 `http://localhost:<实际端口>`，其他来源一律 403；
+- 所有写操作（POST/PUT/PATCH/DELETE）必须携带请求头 `X-Gaojiang-Client`，并校验 Origin/Host 为本机，否则 403；
+- 只读接口（GET）不要求该头；WebSocket 同样校验本机 Origin；
+- 前端 `script.js` 已自动为写请求附带该头。
+
+错误码：`FORBIDDEN_HOST` / `FORBIDDEN_ORIGIN` / `MISSING_CLIENT_HEADER`（均 403）。
+
+---
+
+## 功能与验收（F1–F12）
 
 | 编号 | 功能 | 实现位置 | 验收 |
 |---|---|---|---|
 | F1 | 配置向导 | `core/settings.py`、`web/app.py` (`/api/config`)、`web/static/*` | `scripts/acceptance/f1_config_wizard.py` |
-| F2 | 免费 3 章 / 1 万字闸门 | `core/license.py` (`allows`)、`/api/chapter/generate` | `f2_trial_gate.py` |
+| F2 | 免费 3 章 / 1 万字闸门 | `core/trial.py`、`web/app.py` 统一闸门 | `f2_trial_gate.py` |
 | F3 | 离线授权（Ed25519 + 机器绑定） | `core/license.py`、`license/keygen.py`、`license/issue.py` | `f3_license.py` |
 | F4 | 断点续跑 | `core/project.py`、`/api/projects`、`/api/resume` | `f4_resume.py` |
-| F5 | 单章改写 | `agents/generation_agent.py` (`rewrite_chapter`)、`/api/chapter/rewrite` | `f5_rewrite.py` |
-| F6 | 失败章留稿 | `web/app.py` (`_produce_chapter`)、`agents/output_agent.py` (`write_draft`) | `f6_draft.py` |
+| F5 | 单章改写 | `agents/generation_agent.py`、`/api/chapter/rewrite` | `f5_rewrite.py` |
+| F6 | 失败章留稿 | `web/app.py`、`agents/output_agent.py` (`write_draft`) | `f6_draft.py` |
 | F7 | 合规导出（显式 + 隐式标识） | `agents/output_agent.py` | `f7_export.py` |
 | F8 | 发码台账 | `core/ledger.py`、`license/issue.py`、`/api/ledger` | `f8_ledger.py` |
 | F9 | 一键启动脚本 | `start.bat`、`start.sh`、`scripts/launch.py` | `f9_startup.py` |
 | F10 | 回归与冒烟 | `tests/`、`scripts/run_acceptance.py` | 见下 |
+| B-1 | 整机试用账本 | `core/trial.py` | `f10_trial_ledger.py` |
+| S-1 | 发行包/发码端物理分离 | `scripts/build_release.py --distribution` | `f11_distribution.py` |
+| S-2 | 本机绑定 + 写操作头校验 | `web/app.py` (`LocalOnlyMiddleware`) | `f12_security.py` |
 
 ### 自测命令
 
 ```bash
-# 单元 / 集成测试（26 条，全部离线、无需 Key）
+# 单元 / 集成测试（43 条，全部离线、无需 Key）
 .venv/bin/python -m pytest -q
 
 # 语法检查
-.venv/bin/python -m compileall -q agents core storage utils web main.py license scripts
+.venv/bin/python -m compileall -q agents core storage utils web main.py license scripts tests
 
-# 9 条端到端验收（会启动真实 uvicorn 子进程，mock 模式）
+# 12 条端到端验收（会启动真实 uvicorn 子进程，mock 模式）
 .venv/bin/python scripts/run_acceptance.py
 ```
 
@@ -91,26 +121,46 @@ python -m license.keygen
 2. 私钥**绝不**提交 Git、**绝不**打进交付压缩包、**绝不**发给买家；`.gitignore` 已忽略 `keys/`、`*.key`；
 3. 私钥丢失 → 无法再用同一把公钥为买家补发授权；私钥泄露 → 授权体系等于失效（需轮换并重新发码）；
 4. 发布前确认 `config.yaml` 的 `license.public_key` 非空（可 `python -m license.keygen` 打印核对）；
-5. 交付物自检：压缩包内不含 `keys/`、不含 `config.yaml`。
+5. 交付物自检：压缩包内不含 `keys/`、不含 `config.yaml`、不含 `data/ output/ logs/`。
 
 > 当前工作区**没有生成生产密钥**：私钥必须由机主本机生成并保管。`config.example.yaml` 中的 `license.public_key` 保持空值，运行 keygen 后会自动填入。
 
-### 给买家发码
+### 给买家发码（发码 SOP）
 
 ```bash
-# 1. 给买家机器码发码（同时写入 data/licenses/orders.csv 台账）
-python -m license.issue --machine A1B2-C3D4-E5F6-7890 --buyer 张三 --amount 149
+# 参数：--machine 机器码 / --plan 套餐 / --order 订单号 / --out 授权码落盘
+python -m license.issue --machine A1B2-C3D4-E5F6-7890 --plan standard \
+    --order ORD-20261220-001 --out ./license.txt --buyer 张三 --amount 149
 
-# 2. 校验授权码
-python -m license.issue --verify <授权码>
+# 校验（必须同时提供 --machine，否则明确报错退出 2）
+python -m license.issue --verify <授权码> --machine A1B2-C3D4-E5F6-7890
 
-# 3. 查看台账
+# 查看台账
 python -m license.issue --list
 ```
 
-- 授权串格式：`GJ1.<payload>.<signature>`，payload 内含机器码、版本、有效期；
-- 篡改任意字节 → 校验失败；换机 → `MACHINE_MISMATCH`；同一机器码重复发码幂等（不重复写台账）；
+- 授权串格式：`GJ1.<payload>.<signature>`，payload 内含机器码、套餐（plan）、订单号（order）、版本、有效期；
+- `plan` / `order` 同时写入授权载荷与 `data/licenses/orders.csv`（列：order、plan、buyer、machine_code、license_token、edition、amount、issued_at）；
+- 篡改任意字节 → 校验失败；换机 → `MACHINE_MISMATCH`；同一机器码重复发码幂等（不重复写台账，若套餐不同会提示人工升级）；
 - 买家把授权串粘贴到页面「授权」区域即可解锁，全程无网络请求。
+
+---
+
+## 构建与分发（S-1）
+
+```bash
+# 开发/发码包（给机主）：保留 keygen / issue / build_release
+python scripts/build_release.py --dest /path/gaojiang-mvp-v2.zip
+
+# 用户发行包：物理剔除发码/自签能力，并内置公钥
+python scripts/build_release.py --dest /path/gaojiang-dist.zip \
+    --distribution --public-key <64位hex公钥>
+```
+
+- 发行包**物理剔除**：`license/keygen.py`、`license/issue.py`、`license/__main__.py`、`scripts/build_release.py`、`scripts/acceptance/`、`scripts/run_acceptance.py`、`tests/`；
+- 发行包构建时把公钥注入 `config.example.yaml` 与内建默认配置 `core/config.py`；**公钥为空/非法时构建直接失败（退出码 2）**；
+- 两种包都排除：`.venv`、`__pycache__`、`.git`、`keys/`、`config.yaml`、`data/`、`output/`、`logs/`、`*.pyc/*.log/*.bak`；
+- 发行包无法自签（无 keygen/issue），但能用内置公钥验签由机主私钥签发的授权。
 
 ---
 
@@ -119,7 +169,7 @@ python -m license.issue --list
 ```
 <运行目录>/
 ├── config.yaml            # 本机配置（含 Key，权限 600，已 gitignore）
-├── keys/                  # 发码端 Ed25519 密钥（仅发码人本机）
+├── keys/                  # 发码端 Ed25519 密钥（仅发码人本机，绝不随包）
 ├── data/
 │   ├── projects/<项目>/   # 每个项目的 SQLite（大纲/章节/记忆）与向量库
 │   ├── license.key        # 本机已激活的授权串
@@ -131,6 +181,8 @@ python -m license.issue --list
 │   ├── 目录.txt / 书籍信息.txt / 发布检查报告.txt / 番茄上传指南.txt
 └── logs/gaojjiang.log
 ```
+
+试用账本在操作系统用户数据目录（见上文「免费试用」），不在项目目录内。
 
 运行目录默认是仓库根；设置 `GAOJIANG_HOME` 可指向任意目录（便携版、测试隔离都用它）。
 
@@ -148,14 +200,16 @@ python -m license.issue --list
 | GET | `/api/projects/{id}` | 项目详情（章节版本、失败章） |
 | POST | `/api/create` | 开始创作（可传 `max_chapters` 限制本次章数） |
 | POST | `/api/resume` | 从断点续跑 |
-| POST | `/api/chapter/generate` | 按章生成（试用闸门的 HTTP 判定点，超额返回 402） |
+| POST | `/api/chapter/generate` | 按章生成（试用闸门 HTTP 判定点，超额 402） |
 | POST | `/api/chapter/rewrite` | 单章按指令改写（版本 +1） |
 | POST | `/api/export` | 重新导出（含合规标识） |
 | GET | `/api/ledger` | 发码台账（不回显完整授权串） |
 | GET | `/api/diagnostics` | 自助诊断（最近日志，不含 Key） |
 | WS | `/ws` | 进度与日志推送 |
 
-错误码约定：`TRIAL_LIMIT`（402）、`INVALID_API_KEY`（401）、`MACHINE_MISMATCH`（400）、`BUSY`（409）、`NOT_FOUND`（404）。
+错误码约定：`TRIAL_LIMIT`（402）、`INVALID_API_KEY`（401）、`MACHINE_MISMATCH`（400）、`BUSY`（409）、`NOT_FOUND`（404）、`FORBIDDEN_*`/`MISSING_CLIENT_HEADER`（403）。
+
+项目状态：`created` 未开始、`running` 进行中、`paused` 已暂停（未达计划章数）、`trial_limit` 试用额度用尽、`completed` 计划章节全部完成、`completed_with_drafts` 完成但有失败草稿、`failed` 失败。
 
 ---
 
@@ -172,7 +226,7 @@ FastAPI + WebSocket · 原生 HTML/CSS/JS · SQLite · ChromaDB（可选，缺�
 
 ## 打包（由机主在 Windows 执行）
 
-1. 在 Windows 项目目录创建虚拟环境并按 `requirements.txt` 安装依赖（`start.bat` 已内置清华镜像逻辑）；
+1. 在 Windows 项目目录创建虚拟环境并按 `requirements.txt` 安装依赖（已锁版本；`start.bat` 内置清华镜像逻辑）；
 2. 跑 `.venv\Scripts\python -m pytest -q` 与 `compileall`，退出码必须为 0；
 3. 用 PyInstaller 打包 `scripts/launch.py`（产物双击行为应与 `start.bat` 一致）；
 4. 冒烟：双击 exe，确认浏览器自动打开且 `/api/status` 返回 `ok`；

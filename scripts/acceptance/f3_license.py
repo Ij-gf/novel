@@ -83,6 +83,12 @@ def main():
     local = _cli(home, ["--machine", machine_code()])
     assert_true(local.returncode == 0, f"本机发码失败: {local.stderr}")
 
+    # --verify 缺 --machine 必须给出明确错误（退出码非 0）
+    missing_machine = _cli(home, ["--verify", token])
+    assert_true(missing_machine.returncode != 0, "缺少 --machine 时应失败")
+    assert_true("--machine" in (missing_machine.stderr + missing_machine.stdout),
+                f"应提示需要 --machine: {missing_machine.stderr}")
+
 
 if __name__ == "__main__":
     raise SystemExit(run(main))

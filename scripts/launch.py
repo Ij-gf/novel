@@ -35,10 +35,15 @@ def _pick_port(preferred: int) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="稿匠 · 本地启动器")
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--host", default="127.0.0.1", help="仅支持本机回环地址")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+
+    # 服务无远程鉴权，强制只绑定本机回环地址（S-2）
+    host = "127.0.0.1"
+    if args.host not in ("127.0.0.1", "localhost"):
+        print(f"[警告] 出于安全考虑忽略 --host {args.host}，服务只监听 127.0.0.1")
 
     # 必须在 import web.app 之前设置，确保服务读到同一个运行目录
     os.environ.setdefault("GAOJIANG_HOME", str(ROOT_DIR))
@@ -49,7 +54,7 @@ def main() -> int:
 
     service = get_creator()
     port = _pick_port(args.port)
-    url = f"http://{args.host}:{port}"
+    url = f"http://{host}:{port}"
 
     print("=" * 56)
     print("稿匠 · AI 小说创作工作台（本地授权版）")
@@ -69,7 +74,7 @@ def main() -> int:
 
         threading.Thread(target=_open, daemon=True).start()
 
-    uvicorn.run(app, host=args.host, port=port, log_level="info")
+    uvicorn.run(app, host=host, port=port, log_level="info")
     return 0
 
 

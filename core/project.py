@@ -41,7 +41,10 @@ class ProjectManager:
         return path
 
     def exists(self, project_id: str) -> bool:
-        return bool(project_id) and (self.project_dir(project_id) / "kv_store.db").exists()
+        if not project_id:
+            return False
+        directory = self.project_dir(project_id)
+        return (directory / "kv_store.db").exists() or (directory / "meta.json").exists()
 
     # ===== 创建 =====
 

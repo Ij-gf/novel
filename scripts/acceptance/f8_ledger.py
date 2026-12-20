@@ -15,14 +15,30 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from harness import PYTHON, ROOT, Server, assert_true, new_home, run
 
-REQUIRED_COLUMNS = {"order_id", "buyer", "machine_code", "license_token", "edition", "amount", "issued_at"}
+REQUIRED_COLUMNS = {
+    "order",
+    "plan",
+    "buyer",
+    "machine_code",
+    "license_token",
+    "edition",
+    "amount",
+    "issued_at",
+}
 
 
 def _cli(home: Path, machine: str):
     env = os.environ.copy()
     env["GAOJIANG_HOME"] = str(home)
     return subprocess.run(
-        [PYTHON, "-m", "license.issue", "--machine", machine, "--buyer", "台账验收", "--amount", "149"],
+        [
+            PYTHON, "-m", "license.issue",
+            "--machine", machine,
+            "--plan", "standard",
+            "--order", f"ORD-{machine[:4]}",
+            "--buyer", "台账验收",
+            "--amount", "149",
+        ],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
@@ -47,6 +63,9 @@ def main():
     assert_true(len(rows) == 2, f"台账应为 2 条（幂等），实际 {len(rows)}")
     assert_true(REQUIRED_COLUMNS.issubset(set(rows[0].keys())), f"台账列缺失: {rows[0].keys()}")
     assert_true(all(row["amount"] == "149.00" for row in rows), "金额应记录")
+    assert_true(all(row["plan"] == "standard" and row["edition"] == "standard" for row in rows),
+                "plan 应写入台账")
+    assert_true(all(row["order"].startswith("ORD-") for row in rows), "订单号应写入台账")
     assert_true(all(row["license_token"].startswith("GJ1.") for row in rows), "应记录完整授权码")
     assert_true(all(row["issued_at"] for row in rows), "应记录发码时间")
 

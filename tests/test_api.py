@@ -5,9 +5,13 @@ from fastapi.testclient import TestClient
 import web.app as webapp
 
 
-def _client(home):
+def _client(home, headers=None):
     webapp.creator = None
-    return TestClient(webapp.app)
+    client = TestClient(webapp.app, base_url="http://127.0.0.1:8000")
+    client.headers.update({"X-Gaojiang-Client": "pytest"})
+    if headers:
+        client.headers.update(headers)
+    return client
 
 
 def test_index_contains_wizard_and_status(home):
@@ -21,6 +25,8 @@ def test_index_contains_wizard_and_status(home):
         assert status["configured"] is False
         assert status["license"]["licensed"] is False
         assert status["license"]["machine"]
+        assert status["trial"]["valid"] is True
+        assert status["trial"]["remaining_chapters"] == 3
     webapp.creator = None
 
 

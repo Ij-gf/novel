@@ -25,6 +25,7 @@ def write_config(home: Path, **mock_overrides) -> Path:
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("GAOJIANG_HOME", str(tmp_path))
     monkeypatch.setenv("GAOJIANG_MOCK", "1")
+    monkeypatch.setenv("GAOJIANG_TRIAL_DIR", str(tmp_path / "trial"))
     monkeypatch.delenv("GAOJIANG_MOCK_FAIL_CHAPTERS", raising=False)
     return tmp_path
 

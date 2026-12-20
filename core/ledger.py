@@ -1,6 +1,6 @@
 """发码台账（F8）
 
-本地 CSV 台账，记录订单号 / 买家 / 机器码 / 授权码 / 金额 / 时间。
+本地 CSV 台账，记录订单号 / 套餐 / 买家 / 机器码 / 授权码 / 金额 / 时间。
 同一机器码重复发码为幂等：返回已有记录，不重复追加。
 """
 
@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 CSV_COLUMNS = [
-    "order_id",
+    "order",
+    "plan",
     "buyer",
     "machine_code",
     "license_token",
@@ -50,7 +51,6 @@ class LicenseLedger:
             return existing
         self._ensure()
         record = {key: str(row.get(key, "")) for key in CSV_COLUMNS}
-        record.setdefault("issued_at", "")
         if not record["issued_at"]:
             record["issued_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with open(self.path, "a", encoding="utf-8", newline="") as f:

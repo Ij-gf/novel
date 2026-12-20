@@ -17,13 +17,14 @@ from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from pydantic import BaseModel
+from starlette.datastructures import MutableHeaders
 
 ROOT_DIR = Path(__file__).parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -42,8 +43,12 @@ from core.license import LicenseManager
 from core.llm_factory import build_llm, is_mock_mode
 from core.project import ProjectManager
 from core.settings import APP_VERSION, SettingsManager, runtime_home
+from core.trial import TrialLedger
 
 STATIC_DIR = Path(__file__).parent / "static"
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+CLIENT_HEADER = "x-gaojiang-client"
 
 
 # ===== 请求模型 =====
@@ -94,10 +99,10 @@ class ExportPayload(BaseModel):
 
 
 class TrialLimitError(Exception):
-    def __init__(self, message: str, entitlement: Optional[Dict[str, Any]] = None):
+    def __init__(self, message: str, trial: Optional[Dict[str, Any]] = None):
         super().__init__(message)
         self.message = message
-        self.entitlement = entitlement or {}
+        self.trial = trial or {}
 
     def response(self) -> JSONResponse:
         return JSONResponse(
@@ -105,10 +110,7 @@ class TrialLimitError(Exception):
             content={
                 "code": "TRIAL_LIMIT",
                 "message": self.message,
-                "trial": {
-                    "max_chapters": self.entitlement.get("max_chapters"),
-                    "max_words": self.entitlement.get("max_words"),
-                },
+                "trial": self.trial,
                 "upgrade": "购买授权后可在同一台机器继续创作（详见落地页 / 购买说明）",
             },
         )
@@ -160,7 +162,38 @@ class NovelWebCreator:
         self.license = LicenseManager(self.home, self.config)
         self.projects = ProjectManager(self.home, self.config.output_dir)
         self.ledger = LicenseLedger(self.home / "data" / "licenses" / "orders.csv")
+        self.trial = TrialLedger(
+            max_chapters=self.config.trial_max_chapters,
+            max_words=self.config.trial_max_words,
+        )
+        self.trial.ensure_initialized()
         self.mock = is_mock_mode(self.config)
+
+    # ===== 整机试用闸门（所有入口统一走这里） =====
+
+    def _trial_allows(self, next_words: Optional[int] = None):
+        if self.license.status()["licensed"]:
+            return True, "OK"
+        return self.trial.allows(
+            next_words if next_words is not None else self.config.chapter_length
+        )
+
+    def _trial_snapshot(self) -> Dict[str, Any]:
+        snapshot = self.trial.snapshot()
+        snapshot["licensed"] = self.license.status()["licensed"]
+        return snapshot
+
+    def _charge_trial(self, words: int) -> None:
+        """章节成功落库后累计整机用量（授权用户也累计，避免退授权后重置）"""
+        if not self.trial.charge(words):
+            logger.warning("试用账本无效，本章用量未记账（账本保持关闭）")
+
+    def _trial_limit_error(self, reason: str) -> "TrialLimitError":
+        if reason == "TRIAL_LEDGER_INVALID":
+            message = "试用账本缺失或损坏，已按剩余 0 章处理；请激活授权后继续"
+        else:
+            message = "本机免费试用额度已用完（3 章 / 1 万字），请购买授权后继续"
+        return TrialLimitError(message, self._trial_snapshot())
 
     def _setup_logging(self):
         logger.remove()
@@ -200,6 +233,7 @@ class NovelWebCreator:
             "mode": "mock" if self.mock else "live",
             "config": self.settings.status(),
             "license": self.license.status(),
+            "trial": self._trial_snapshot(),
             "project": project_summary,
             "chapters_done": (project_summary or {}).get("chapters_done", 0),
             "chapters_total": (project_summary or {}).get("chapters_total", 0),
@@ -428,6 +462,32 @@ class NovelWebCreator:
         kv = self.projects.kv(project_id)
 
         try:
+            # 入口闸门：额度已用尽/账本损坏时不执行任何生成（含世界观/大纲）
+            allowed, reason = self._trial_allows()
+            if not allowed:
+                trial_state = self._trial_snapshot()
+                message = (
+                    "本机免费试用额度已用完（3 章 / 1 万字），请购买授权后继续"
+                    if trial_state.get("valid")
+                    else "试用账本缺失或损坏，已按剩余 0 章处理，请激活授权后继续"
+                )
+                logger.warning(f"trial limit reached before setup: {message}")
+                await ws_manager.broadcast({
+                    "type": "trial_limit",
+                    "code": "TRIAL_LIMIT",
+                    "message": message,
+                    "trial": trial_state,
+                })
+                kv.save_job_state({"status": "trial_limit", "failed_chapters": [], "updated_at": _now()})
+                self.projects.save_meta(project_id, status="trial_limit")
+                return {
+                    "status": "trial_limit",
+                    "chapters": kv.count_chapters(),
+                    "words": kv.total_words(),
+                    "failed_chapters": [],
+                    "output_dir": str(self.projects.output_dir(project_id)),
+                }
+
             agents = self._build_agents(project_id)
             meta = self.projects.read_meta(project_id)
             keywords = meta.get("keywords") or self.config.keywords
@@ -481,22 +541,21 @@ class NovelWebCreator:
                     logger.info(f"本次已生成 {produced} 章，达到 max_chapters={max_chapters}，暂停")
                     break
 
-                allowed, reason = self.license.allows(
-                    kv.count_chapters(), kv.total_words(), self.config.chapter_length
-                )
+                allowed, reason = self._trial_allows()
                 if not allowed:
                     trial_hit = True
-                    ent = self.license.entitlement()
+                    trial_state = self._trial_snapshot()
                     message = (
-                        f"免费试用仅支持前 {ent['max_chapters']} 章 / {ent['max_words']} 字，"
-                        "请购买授权后继续"
+                        "本机免费试用额度已用完（3 章 / 1 万字），请购买授权后继续"
+                        if trial_state.get("valid")
+                        else "试用账本缺失或损坏，已按剩余 0 章处理，请激活授权后继续"
                     )
                     logger.warning(f"trial limit reached: {message}")
                     await ws_manager.broadcast({
                         "type": "trial_limit",
                         "code": "TRIAL_LIMIT",
                         "message": message,
-                        "trial": {"max_chapters": ent["max_chapters"], "max_words": ent["max_words"]},
+                        "trial": trial_state,
                     })
                     break
 
@@ -507,11 +566,12 @@ class NovelWebCreator:
                     f"生成第{chapter_num}章 ({len(done_numbers) + 1}/{total})",
                     {"chapter_num": chapter_num, "total": total, "current": len(done_numbers) + 1},
                 )
-                ok, _chapter = await self._produce_chapter(agents, chapter_plan)
+                ok, chapter = await self._produce_chapter(agents, chapter_plan)
                 produced += 1
                 if ok:
                     done_numbers.add(chapter_num)
                     kv.clear_failure(chapter_num)
+                    self._charge_trial(int((chapter or {}).get("word_count") or 0))
                 self.projects.save_meta(
                     project_id,
                     status="running",
@@ -540,12 +600,17 @@ class NovelWebCreator:
                 await self._agent_status("output", "completed")
 
             failures = kv.get_failures()
+            done_now = kv.count_chapters()
+            attempted = done_now + len(failures)
             if trial_hit:
                 status = "trial_limit"
-                message = "免费试用额度已用完（3 章 / 1 万字），已导出试读章节"
+                message = "本机免费试用额度已用完（3 章 / 1 万字），已导出试读章节"
+            elif attempted < total:
+                status = "paused"
+                message = f"本次已生成 {done_now}/{total} 章，未达计划章数，可继续创作"
             elif failures:
                 status = "completed_with_drafts"
-                message = f"创作完成，{len(failures)} 章未通过校验，已保留草稿"
+                message = f"计划章节已全部处理，{len(failures)} 章未通过校验，已保留草稿"
             else:
                 status = "completed"
                 message = "小说创作完成!"
@@ -614,14 +679,9 @@ class NovelWebCreator:
             )
 
         kv = self.projects.kv(project_id)
-        allowed, _reason = self.license.allows(
-            kv.count_chapters(), kv.total_words(), self.config.chapter_length
-        )
+        allowed, reason = self._trial_allows()
         if not allowed:
-            raise TrialLimitError(
-                "免费试用仅支持前 3 章 / 1 万字，请购买授权后继续",
-                self.license.entitlement(),
-            )
+            raise self._trial_limit_error(reason)
 
         self._task = asyncio.create_task(
             self.run_pipeline(project_id, resume=bool(task.project_id), max_chapters=task.max_chapters)
@@ -632,15 +692,9 @@ class NovelWebCreator:
         if self.is_running:
             return {"status": "error", "code": "BUSY", "message": "已有任务在运行"}
         pid = self._resolve_project(project_id)
-        kv = self.projects.kv(pid)
-        allowed, _reason = self.license.allows(
-            kv.count_chapters(), kv.total_words(), self.config.chapter_length
-        )
+        allowed, reason = self._trial_allows()
         if not allowed:
-            raise TrialLimitError(
-                "免费试用仅支持前 3 章 / 1 万字，请购买授权后继续",
-                self.license.entitlement(),
-            )
+            raise self._trial_limit_error(reason)
         self._task = asyncio.create_task(self.run_pipeline(pid, resume=True, max_chapters=max_chapters))
         return {"status": "success", "project_id": pid, "message": "已从断点继续"}
 
@@ -650,15 +704,6 @@ class NovelWebCreator:
             return {"status": "error", "code": "BUSY", "message": "已有任务在运行"}
         pid = self._resolve_project(project_id)
         kv = self.projects.kv(pid)
-        book_plan = kv.get("book_plan") or {}
-        chapter_plan = None
-        for volume in book_plan.get("volumes", []):
-            for chapter in volume.get("chapters", []):
-                if int(chapter.get("chapter_number", -1)) == int(chapter_number):
-                    chapter_plan = chapter
-                    break
-        if chapter_plan is None:
-            return {"status": "error", "code": "NO_PLAN", "message": "该项目还没有第 %s 章大纲，请先运行创作" % chapter_number}
 
         existing = kv.get_chapter(chapter_number)
         if existing:
@@ -670,19 +715,25 @@ class NovelWebCreator:
                 "message": "该章已存在",
             }
 
-        allowed, _reason = self.license.allows(
-            kv.count_chapters(), kv.total_words(), self.config.chapter_length
-        )
+        # 试用闸门先于大纲查找：额度用尽时统一返回 402
+        allowed, reason = self._trial_allows()
         if not allowed:
-            raise TrialLimitError(
-                "免费试用仅支持前 3 章 / 1 万字，请购买授权后继续",
-                self.license.entitlement(),
-            )
+            raise self._trial_limit_error(reason)
+
+        book_plan = kv.get("book_plan") or {}
+        chapter_plan = None
+        for volume in book_plan.get("volumes", []):
+            for chapter in volume.get("chapters", []):
+                if int(chapter.get("chapter_number", -1)) == int(chapter_number):
+                    chapter_plan = chapter
+                    break
+        if chapter_plan is None:
+            return {"status": "error", "code": "NO_PLAN", "message": "该项目还没有第 %s 章大纲，请先运行创作" % chapter_number}
 
         agents = self._build_agents(pid)
         self.is_running = True
         try:
-            ok, _chapter = await self._produce_chapter(agents, chapter_plan)
+            ok, chapter = await self._produce_chapter(agents, chapter_plan)
         finally:
             self.is_running = False
         saved = kv.get_chapter(chapter_number)
@@ -694,6 +745,7 @@ class NovelWebCreator:
                 "draft": str(self.projects.output_dir(pid) / "drafts" / f"chapter_{chapter_number:03d}.draft.txt"),
             }
         self.projects.save_meta(pid, chapters_done=kv.count_chapters(), words_done=kv.total_words())
+        self._charge_trial(int(saved.get("word_count") or 0))
         return {
             "status": "success",
             "chapter_number": chapter_number,
@@ -821,14 +873,83 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+class LocalOnlyMiddleware:
+    """本机安全护栏（S-2，纯 ASGI 实现，避免框架中间件版本差异）
+
+    - 仅接受 Host 为本机（127.0.0.1 / localhost / ::1）的请求；
+    - 若带 Origin，必须是 http://127.0.0.1:<实际端口> 或 http://localhost:<实际端口>；
+    - 所有写操作必须带自定义头 X-Gaojiang-Client，否则 403；
+    - CORS 仅对本机同端口来源回写允许头。
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request = Request(scope)
+        host = request.url.hostname or ""
+        if host not in LOCAL_HOSTS:
+            await _forbidden("FORBIDDEN_HOST", "仅允许本机访问（127.0.0.1 / localhost）")(scope, receive, send)
+            return
+
+        origin = request.headers.get("origin")
+        origin_ok = True
+        if origin:
+            parsed = urlparse(origin)
+            origin_ok = (
+                parsed.scheme in ("http", "https")
+                and (parsed.hostname or "") in LOCAL_HOSTS
+                and parsed.port == request.url.port
+            )
+        if not origin_ok:
+            await _forbidden("FORBIDDEN_ORIGIN", "Origin 不是本机同端口来源，已拒绝")(scope, receive, send)
+            return
+
+        if request.method == "OPTIONS":
+            headers = _cors_headers(origin) if origin else {}
+            await Response(status_code=204, headers=headers)(scope, receive, send)
+            return
+
+        if request.method in WRITE_METHODS and not request.headers.get(CLIENT_HEADER):
+            await _forbidden("MISSING_CLIENT_HEADER", "写操作必须携带 X-Gaojiang-Client 请求头")(scope, receive, send)
+            return
+
+        if not origin:
+            await self.app(scope, receive, send)
+            return
+
+        cors_headers = _cors_headers(origin)
+
+        async def send_with_cors(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for key, value in cors_headers.items():
+                    headers[key] = value
+            await send(message)
+
+        await self.app(scope, receive, send_with_cors)
+
+
+def _forbidden(code: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=403, content={"code": code, "message": message})
+
+
+def _cors_headers(origin: str) -> Dict[str, str]:
+    return {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, X-Gaojiang-Client",
+        "Access-Control-Max-Age": "600",
+        "Vary": "Origin",
+    }
+
+
 app = FastAPI(title="稿匠 · AI 小说创作工作台", version=APP_VERSION, lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(LocalOnlyMiddleware)
 
 
 # ---------- 页面 ----------
@@ -838,6 +959,15 @@ app.add_middleware(
 async def index():
     html_path = STATIC_DIR / "index.html"
     return HTMLResponse(html_path.read_text(encoding="utf-8"))
+
+
+@app.get("/favicon.ico")
+@app.get("/favicon.svg")
+async def favicon():
+    icon = STATIC_DIR / "favicon.svg"
+    if icon.exists():
+        return FileResponse(icon, media_type="image/svg+xml")
+    return Response(status_code=204)
 
 
 # ---------- F1 配置向导 ----------
@@ -1053,6 +1183,19 @@ async def get_ledger():
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    host = websocket.url.hostname or ""
+    origin = websocket.headers.get("origin")
+    origin_ok = True
+    if origin:
+        parsed = urlparse(origin)
+        origin_ok = (
+            parsed.scheme in ("http", "https")
+            and (parsed.hostname or "") in LOCAL_HOSTS
+            and parsed.port == websocket.url.port
+        )
+    if host not in LOCAL_HOSTS or not origin_ok:
+        await websocket.close(code=1008)
+        return
     await ws_manager.connect(websocket)
     try:
         while True:
@@ -1070,4 +1213,5 @@ if __name__ == "__main__":
     import uvicorn
 
     service = get_creator()
-    uvicorn.run(app, host=service.config.server_host, port=service.config.server_port)
+    # 只绑定本机回环地址，避免把无鉴权的本地服务暴露到局域网
+    uvicorn.run(app, host="127.0.0.1", port=service.config.server_port)
