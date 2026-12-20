@@ -73,16 +73,19 @@ class MemoryAgent(BaseAgent):
         
         # 1. 保存章节（已在生成Agent中完成）
         
-        # 2. 向量入库
-        self.vector_db.add(
-            text=chapter['content'],
-            metadata={
-                'chapter_number': chapter_num,
-                'title': chapter['plan']['title'],
-                'summary': chapter['content'][:200]
-            },
-            doc_id=f"chapter_{chapter_num}"
-        )
+        # 2. 向量入库（重复改写/续跑时允许覆盖，失败不影响主流程）
+        try:
+            self.vector_db.add(
+                text=chapter['content'],
+                metadata={
+                    'chapter_number': chapter_num,
+                    'title': chapter['plan']['title'],
+                    'summary': chapter['content'][:200]
+                },
+                doc_id=f"chapter_{chapter_num}"
+            )
+        except Exception as e:
+            logger.warning(f"向量入库跳过（重复ID或后端异常）: {e}")
         
         # 3. 更新伏笔
         foreshadowing = chapter['plan'].get('foreshadowing', {})

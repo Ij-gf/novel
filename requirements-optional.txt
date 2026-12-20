@@ -1,0 +1,5 @@
+# 开发与验收依赖
+pytest>=8.0.0
+
+# 可选：向量记忆后端。安装失败不影响主流程（storage/vector_db.py 会自动降级）
+chromadb>=0.4.0

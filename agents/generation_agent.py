@@ -28,6 +28,8 @@ class GenerationAgent(BaseAgent):
             return await self._generate_chapter(task)
         elif action == 'regenerate_chapter':
             return await self._regenerate_chapter(task)
+        elif action == 'rewrite_chapter':
+            return await self._rewrite_chapter(task)
         else:
             raise ValueError(f"未知动作: {action}")
     
@@ -119,6 +121,71 @@ class GenerationAgent(BaseAgent):
             'chapter': chapter_data
         }
     
+    async def _rewrite_chapter(self, task: Dict[str, Any]) -> Dict[str, Any]:
+        """单章改写（F5）：按作者指令重写已有章节，质量门槛与首次生成完全一致"""
+        self.update_state("working")
+        chapter_num = int(task.get('chapter_number'))
+        instruction = (task.get('instruction') or '').strip() or '在不改变剧情走向的前提下，让文笔更自然、节奏更紧凑'
+
+        chapter_plan = task.get('chapter_plan')
+        if not chapter_plan:
+            book_plan = self.kv_store.get('book_plan') or {}
+            for volume in book_plan.get('volumes', []):
+                for chapter in volume.get('chapters', []):
+                    if int(chapter.get('chapter_number', 0)) == chapter_num:
+                        chapter_plan = chapter
+                        break
+        if not chapter_plan:
+            return {'status': 'failed', 'error': f'未找到第{chapter_num}章大纲'}
+
+        previous_content = task.get('previous_content')
+        if not previous_content:
+            existing = self.kv_store.get_chapter(chapter_num)
+            previous_content = existing['content'] if existing else ''
+
+        logger.info(f"开始改写第{chapter_num}章，要求: {instruction[:80]}")
+
+        context = self._build_context(chapter_plan)
+        world = self.kv_store.get('world_setting') or {}
+        characters = self.kv_store.get('characters') or {}
+
+        base_prompt = self._build_prompt(chapter_plan, context, world, characters, feedback=instruction)
+        rewrite_prompt = f"""{base_prompt}
+
+【改写任务】
+- 第{chapter_num}章已有正文（节选，供参考，不要照抄）：
+{previous_content[:1200]}
+
+- 作者的改写要求：{instruction}
+
+请在保留本章大纲、人物设定与前文连贯性的前提下重写本章：
+1. 字数仍为2000-3000字
+2. 必须落实作者的改写要求
+3. 章末仍要有钩子
+4. 不要解释你在做什么，直接输出正文
+"""
+        candidates = await self.llm.generate_multiple(
+            prompt=rewrite_prompt,
+            n=max(1, int(task.get('n_candidates', 3))),
+            temperature_range=(0.7, 0.9)
+        )
+
+        if len(candidates) > 1:
+            best = await self._select_best_with_llm(candidates, chapter_plan)
+        else:
+            best = candidates[0]
+
+        best = filter_ai_expressions(best)
+        chapter_data = {
+            'plan': chapter_plan,
+            'content': best,
+            'word_count': len(best),
+            'rewrite_instruction': instruction,
+        }
+        logger.info(f"第{chapter_num}章改写完成: {len(best)}字")
+        self.update_state("idle")
+        return {'status': 'success', 'chapter': chapter_data}
+
     def _build_context(self, chapter_plan: Dict) -> Dict[str, Any]:
         """构建上下文"""
         # 获取最近3章
@@ -276,6 +343,7 @@ class GenerationAgent(BaseAgent):
 {foreshadowing if foreshadowing else '无'}
 
 【本章大纲】
+- 章节序号：{chapter_num}
 - 章节标题：{chapter_plan.get('title', '')}
 - 核心冲突：{chapter_plan.get('conflict', '')}
 - 主要事件：{', '.join(chapter_plan.get('events', []))}

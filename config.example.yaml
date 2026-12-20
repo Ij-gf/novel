@@ -1,0 +1,75 @@
+# ============================================================
+# 稿匠 · AI 小说创作工作台 —— 配置模板
+# ------------------------------------------------------------
+# 说明：
+# 1. 这是「模板」，不含任何真实密钥，可直接入库/分发。
+# 2. 运行时配置请复制为 config.yaml（已被 .gitignore 忽略），
+#    或直接使用首次启动的「配置向导」自动生成。
+# 3. 密钥支持写成环境变量引用：${DEEPSEEK_API_KEY}
+# 4. 路径为相对路径时，相对本文件所在目录解析。
+# ============================================================
+
+deepseek:
+  # 用户自带 Key（BYOK）；留空则自动进入离线 mock 模式，服务仍可启动
+  api_key: "${DEEPSEEK_API_KEY:-}"
+  base_url: "https://api.deepseek.com/v1"
+  pro_model: "deepseek-chat"     # 用于世界观/大纲/校验
+  flash_model: "deepseek-chat"   # 用于章节生成/导出
+
+novel:
+  keywords: ["都市", "重生", "商战"]
+  genre: "都市"
+  target_words: 300000
+  chapter_length: 2500
+
+generation:
+  n_candidates: 3
+  max_retries: 3
+  temperature_range:
+    min: 0.7
+    max: 0.9
+
+verification:
+  # 质量门槛保持原样：10 维校验 + 每章 2000-3000 字硬性要求
+  threshold: 0.8
+  dimensions:
+    - 字数检查
+    - 时间线一致性
+    - 角色状态一致性
+    - 伏笔系统
+    - 设定约束
+    - 文风一致性
+    - 重复检测
+    - 爽点密度
+    - 章节钩子强度
+    - 节奏控制
+    - 情感共鸣
+
+output:
+  dir: "./output"
+  format: "txt"
+
+trial:
+  max_chapters: 3
+  max_words: 10000
+
+license:
+  # 验签公钥（hex）。生产环境建议写入固定值；
+  # 留空时读取本机 keys/license_public.key（发码人自己的机器）
+  public_key: ""
+  license_file: "./data/license.key"
+
+mock:
+  # 离线/演示模式：true 时不调用 DeepSeek，用确定性模拟文本跑通全流程
+  enabled: false
+  chapter_delay: 0.05
+  # 指定章节号会生成长度不足的文本，用于验收「失败章留稿」
+  fail_chapters: []
+
+logging:
+  level: "INFO"
+  file: "./logs/gaojiang.log"
+
+server:
+  host: "127.0.0.1"
+  port: 8000

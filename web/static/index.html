@@ -3,22 +3,89 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI小说创作系统</title>
+    <title>稿匠 · AI 小说创作工作台</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
     <div class="container">
         <header>
-            <h1>AI小说创作系统</h1>
-            <p>输入关键词，自动完成整本小说</p>
+            <h1>稿匠 · AI 小说创作工作台</h1>
+            <p>本地运行 · 自带 Key · 人机协作写稿（本地授权版 <span id="appVersion">-</span>）</p>
+            <div class="badges">
+                <span class="badge" id="modeBadge">模式检测中</span>
+                <span class="badge" id="licenseBadge">授权检测中</span>
+                <span class="badge" id="machineBadge">机器码 -</span>
+            </div>
         </header>
 
-        <section id="inputSection">
+        <div class="notice hidden" id="trialBar">
+            <span id="trialText">免费试用：仅支持前 3 章 / 1 万字</span>
+            <a href="#licenseSection" class="link">输入授权码解锁</a>
+        </div>
+
+        <!-- F1 配置向导 -->
+        <section class="card" id="wizardSection">
+            <h2>配置向导</h2>
+            <p class="hint">
+                首次使用请填写 DeepSeek API Key。密钥只写入本机 <code>config.yaml</code>（权限 600），不上传、不入库。
+                暂时没有 Key 可勾选「离线模式」，先用模拟文本体验完整流程。
+            </p>
+            <div class="form-group">
+                <label>DeepSeek API Key</label>
+                <input type="password" id="apiKey" placeholder="sk-...（留空则保持原值/进入离线模式）" autocomplete="off">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Base URL</label>
+                    <input type="text" id="baseUrl" value="https://api.deepseek.com/v1">
+                </div>
+                <div class="form-group">
+                    <label>模型</label>
+                    <input type="text" id="modelName" value="deepseek-chat">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>输出目录</label>
+                    <input type="text" id="outputDir" placeholder="./output">
+                </div>
+                <div class="form-group checkbox-group">
+                    <label><input type="checkbox" id="mockMode"> 离线模式（不调用 DeepSeek）</label>
+                </div>
+            </div>
+            <button id="saveConfigBtn">保存并测试连通</button>
+            <div class="msg" id="wizardMsg"></div>
+        </section>
+
+        <!-- F3 离线授权 -->
+        <section class="card" id="licenseSection">
+            <h2>授权</h2>
+            <div class="info-item">
+                <span>本机机器码</span>
+                <span id="licenseMachine">-</span>
+            </div>
+            <div class="info-item">
+                <span>当前版本</span>
+                <span id="licenseEdition">-</span>
+            </div>
+            <div class="form-group">
+                <label>授权码（购买后由作者发放）</label>
+                <textarea id="licenseInput" rows="3" placeholder="GJ1.xxx.yyy"></textarea>
+            </div>
+            <div class="btn-row">
+                <button id="activateBtn">激活授权</button>
+                <button id="deactivateBtn" class="secondary">退出授权</button>
+            </div>
+            <div class="msg" id="licenseMsg"></div>
+        </section>
+
+        <!-- 创作 -->
+        <section class="card" id="createSection">
+            <h2>开始创作</h2>
             <div class="form-group">
                 <label>关键词</label>
                 <input type="text" id="keywords" placeholder="都市 重生 商战" value="都市 重生 商战">
             </div>
-
             <div class="form-row">
                 <div class="form-group">
                     <label>类型</label>
@@ -31,22 +98,52 @@
                         <option value="历史">历史</option>
                     </select>
                 </div>
-
                 <div class="form-group">
                     <label>目标字数</label>
                     <select id="targetWords">
+                        <option value="50000">5万字</option>
                         <option value="100000">10万字</option>
                         <option value="200000">20万字</option>
                         <option value="300000" selected>30万字</option>
-                        <option value="500000">50万字</option>
                     </select>
                 </div>
             </div>
-
-            <button id="startBtn">开始创作</button>
+            <div class="form-group">
+                <label>本次最多生成章数（留空 = 跑完；可随时关闭窗口，下次续跑）</label>
+                <input type="number" id="maxChapters" min="1" max="500" placeholder="例如 3">
+            </div>
+            <div class="btn-row">
+                <button id="startBtn">开始创作</button>
+                <button id="resumeBtn" class="secondary">继续上次创作</button>
+            </div>
+            <div class="msg" id="createMsg"></div>
         </section>
 
-        <section id="progressSection" style="display: none;">
+        <!-- F4 项目 / 断点续跑 -->
+        <section class="card" id="projectsSection">
+            <h2>项目（断点续跑）</h2>
+            <div id="projectsList" class="project-list"><div class="hint">暂无项目</div></div>
+        </section>
+
+        <!-- F5 单章改写 -->
+        <section class="card" id="chapterSection">
+            <h2>单章协作</h2>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>章节号</label>
+                    <input type="number" id="chapterNumber" min="1" value="1">
+                </div>
+                <div class="form-group">
+                    <label>改写要求</label>
+                    <input type="text" id="rewriteInstruction" value="加强章末钩子，减少心理描写，对话更口语化">
+                </div>
+            </div>
+            <button id="rewriteBtn">按指令改写该章</button>
+            <div class="msg" id="chapterMsg"></div>
+        </section>
+
+        <!-- 进度 -->
+        <section class="card hidden" id="progressSection">
             <div class="progress-bar">
                 <div class="progress-fill" id="progressFill"></div>
                 <span class="progress-text" id="progressText">0%</span>
@@ -61,30 +158,12 @@
             </div>
 
             <div class="agents-grid">
-                <div class="agent-card" data-agent="world">
-                    <div class="agent-name">世界观</div>
-                    <div class="agent-status">待命</div>
-                </div>
-                <div class="agent-card" data-agent="character">
-                    <div class="agent-name">角色</div>
-                    <div class="agent-status">待命</div>
-                </div>
-                <div class="agent-card" data-agent="plan">
-                    <div class="agent-name">大纲</div>
-                    <div class="agent-status">待命</div>
-                </div>
-                <div class="agent-card" data-agent="generation">
-                    <div class="agent-name">写作</div>
-                    <div class="agent-status">待命</div>
-                </div>
-                <div class="agent-card" data-agent="verification">
-                    <div class="agent-name">校验</div>
-                    <div class="agent-status">待命</div>
-                </div>
-                <div class="agent-card" data-agent="output">
-                    <div class="agent-name">输出</div>
-                    <div class="agent-status">待命</div>
-                </div>
+                <div class="agent-card" data-agent="world"><div class="agent-name">世界观</div><div class="agent-status">待命</div></div>
+                <div class="agent-card" data-agent="character"><div class="agent-name">角色</div><div class="agent-status">待命</div></div>
+                <div class="agent-card" data-agent="plan"><div class="agent-name">大纲</div><div class="agent-status">待命</div></div>
+                <div class="agent-card" data-agent="generation"><div class="agent-name">写作</div><div class="agent-status">待命</div></div>
+                <div class="agent-card" data-agent="verification"><div class="agent-name">校验</div><div class="agent-status">待命</div></div>
+                <div class="agent-card" data-agent="output"><div class="agent-name">输出</div><div class="agent-status">待命</div></div>
             </div>
 
             <div class="log-section">
@@ -93,30 +172,17 @@
             </div>
         </section>
 
-        <section id="resultSection" style="display: none;">
-            <h2>创作完成</h2>
-
+        <!-- 结果 -->
+        <section class="card hidden" id="resultSection">
+            <h2>本轮完成</h2>
             <div class="result-stats">
-                <div class="stat-item">
-                    <div id="totalChapters">0</div>
-                    <div>章节</div>
-                </div>
-                <div class="stat-item">
-                    <div id="totalWords">0</div>
-                    <div>字数</div>
-                </div>
-                <div class="stat-item">
-                    <div id="successRate">0%</div>
-                    <div>通过率</div>
-                </div>
+                <div class="stat-item"><div id="totalChapters">0</div><div>章节</div></div>
+                <div class="stat-item"><div id="totalWords">0</div><div>字数</div></div>
+                <div class="stat-item"><div id="successRate">0%</div><div>通过率</div></div>
             </div>
-
-            <div class="info-item">
-                <span>输出目录</span>
-                <span id="outputDir">-</span>
-            </div>
-
-            <button id="newTaskBtn">开始新任务</button>
+            <div class="info-item"><span>输出目录</span><span id="outputDir">-</span></div>
+            <div class="info-item"><span>失败章（已留草稿）</span><span id="failedChapters">无</span></div>
+            <button id="newTaskBtn">继续调整</button>
         </section>
     </div>
 

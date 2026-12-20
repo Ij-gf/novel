@@ -11,6 +11,7 @@ from tqdm import tqdm
 
 from core.config import Config
 from core.llm_client import LLMClient
+from core.llm_factory import build_llm, is_mock_mode
 from storage.kv_store import KVStore
 from storage.vector_db import VectorDB
 
@@ -30,26 +31,21 @@ class NovelAICreator:
     def __init__(self, config_path: str = "config.yaml"):
         """初始化系统"""
         logger.info("初始化AI小说创作系统...")
-        
-        # 加载配置
+
+        # 加载配置（缺文件时使用内置默认值，不抛异常）
         self.config = Config(config_path)
-        
-        # 初始化存储
-        self.kv_store = KVStore("./data/kv_store.db")
-        self.vector_db = VectorDB("./data/vector_db")
-        
-        # 初始化LLM客户端
-        self.llm_pro = LLMClient(
-            api_key=self.config.deepseek_api_key,
-            base_url=self.config.deepseek_base_url,
-            model=self.config.pro_model
-        )
-        
-        self.llm_flash = LLMClient(
-            api_key=self.config.deepseek_api_key,
-            base_url=self.config.deepseek_base_url,
-            model=self.config.flash_model
-        )
+
+        # 初始化存储（放在配置目录下，便于便携版整体搬迁）
+        data_dir = self.config.home / "data" / "cli"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        self.kv_store = KVStore(str(data_dir / "kv_store.db"))
+        self.vector_db = VectorDB(str(data_dir / "vector_db"))
+
+        # 初始化LLM客户端（无 Key 时自动进入离线 mock 模式）
+        self.llm_pro = build_llm(self.config, self.config.pro_model)
+        self.llm_flash = build_llm(self.config, self.config.flash_model)
+        if is_mock_mode(self.config):
+            logger.warning("未配置 DeepSeek Key，已进入离线 mock 模式（不会消耗 token）")
         
         # 初始化Agent
         self.coordinator = CoordinatorAgent(self.llm_pro, self.kv_store)
